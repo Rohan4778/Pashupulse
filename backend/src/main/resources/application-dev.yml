@@ -1,0 +1,64 @@
+server:
+  port: 8085
+
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/pashupulse}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+  flyway:
+    enabled: false
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration-ms: 86400000
+
+pashupulse:
+  risk:
+    hybrid:
+      rule-weight: 0.40
+      ml-weight: 0.40
+      weather-weight: 0.20
+    model:
+      intercept: -2.2
+      weights:
+        case-velocity: 2.8
+        critical-ratio: 2.2
+        disease-concentration: 1.6
+        biosecurity-deficit: 1.2
+        vaccination-vulnerability: 1.8
+        spatial-clustering: 1.5
+        vector-stress: 1.4
+  surveillance:
+    default-containment-radius-km: 3.0
+    default-surveillance-radius-km: 10.0
+    statutory-mandatory: false
+    label: "Illustrative / Configurable Surveillance Zone"
+    requires-field-confirmation: true
+  ai:
+    gemini:
+      timeout-ms: ${GEMINI_TIMEOUT_MS:20000}
+      connect-timeout-ms: ${GEMINI_CONNECT_TIMEOUT_MS:5000}
+  exotel:
+    enabled: false
+
+gemini:
+  api-key: ${GEMINI_API_KEY:}
+  base-url: https://generativelanguage.googleapis.com/v1beta
+  model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
+  timeout-ms: ${pashupulse.ai.gemini.timeout-ms:${GEMINI_TIMEOUT_MS:20000}}
+  connect-timeout-ms: ${pashupulse.ai.gemini.connect-timeout-ms:${GEMINI_CONNECT_TIMEOUT_MS:5000}}
+  max-retries: 1
+  enabled: true

@@ -1,0 +1,62 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Temporary files
+changes.txt
+
+
+# Java / Maven
+backend/target/
+
+# Local PostgreSQL data
+backend/pgdata/
+
+# Build / generated artifacts
+*.class
+
+# Android / Capacitor generated files
+frontend/android/.gradle/
+frontend/android/build/
+frontend/android/app/build/
+frontend/android/.idea/
+frontend/android/local.properties/
+
+# APK / release artifacts
+*.apk
+*.aab
+
+# Local secrets / credentials
+*.pem
+*.key
+credentials.json
+service-account*.json
+
