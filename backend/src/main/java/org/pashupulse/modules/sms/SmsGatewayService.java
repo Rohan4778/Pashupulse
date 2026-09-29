@@ -104,23 +104,75 @@ public class SmsGatewayService {
         String caseNumber = tokens[1].toUpperCase(Locale.ROOT);
         Optional<SurveillanceCase> caseOpt = caseRepository.findByCaseNumber(caseNumber);
 
-        if (caseOpt.isPresent()) {
-            SurveillanceCase c = caseOpt.get();
-            response.setStatus("PROCESSED");
-            response.setCaseNumber(c.getCaseNumber());
-            response.setPriority(c.getPriority());
-            response.setRiskScore(c.getRiskScore());
-            response.setAssignedDoctor(c.getAssignedDoctor());
-            response.setResponseText("PashuPulse: Case #" + c.getCaseNumber() + " for " + c.getAnimalName()
-                    + " status: " + c.getStatus().toUpperCase() + ". Priority: " + c.getPriority().toUpperCase()
-                    + ". Doctor: " + c.getAssignedDoctor() + ".");
-        } else {
+        if (caseOpt.isEmpty()) {
             response.setStatus("ERROR");
             response.setResponseText("PashuPulse: Case #" + caseNumber + " not found. Please verify the case number.");
+            smsProvider.sendSms(senderPhone, response.getResponseText());
+            return response;
         }
+
+        SurveillanceCase c = caseOpt.get();
+
+        // Step 14.4 / MED-01: Verify that sender phone matches the case owner's mobile
+        if (!isCaseOwnedBySender(c, senderPhone)) {
+            response.setStatus("REJECTED");
+            response.setResponseText("PashuPulse: Access denied. Case #" + caseNumber + " not found or not registered under your mobile number.");
+            smsProvider.sendSms(senderPhone, response.getResponseText());
+            return response;
+        }
+
+        response.setStatus("PROCESSED");
+        response.setCaseNumber(c.getCaseNumber());
+        response.setPriority(c.getPriority());
+        response.setRiskScore(c.getRiskScore());
+        response.setAssignedDoctor(c.getAssignedDoctor());
+        response.setResponseText("PashuPulse: Case #" + c.getCaseNumber() + " for " + c.getAnimalName()
+                + " status: " + c.getStatus().toUpperCase() + ". Priority: " + c.getPriority().toUpperCase()
+                + ". Doctor: " + c.getAssignedDoctor() + ".");
 
         smsProvider.sendSms(senderPhone, response.getResponseText());
         return response;
+    }
+
+    private boolean isCaseOwnedBySender(SurveillanceCase c, String senderPhone) {
+        String normalizedSender = normalizePhoneNumber(senderPhone);
+        if (normalizedSender.isBlank()) {
+            return false;
+        }
+
+        // 1. Check case's farmerMobile directly
+        if (c.getFarmerMobile() != null && !c.getFarmerMobile().isBlank()) {
+            String normalizedCaseMobile = normalizePhoneNumber(c.getFarmerMobile());
+            if (normalizedSender.equals(normalizedCaseMobile)) {
+                return true;
+            }
+        }
+
+        // 2. Check through animal ownership if animalId is present
+        if (c.getAnimalId() != null && !c.getAnimalId().isBlank()) {
+            Optional<Animal> animalOpt = animalRepository.findById(c.getAnimalId());
+            if (animalOpt.isPresent() && isAnimalOwnedByCaller(animalOpt.get(), senderPhone)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public String normalizePhoneNumber(String rawPhone) {
+        if (rawPhone == null) {
+            return "";
+        }
+        String cleaned = rawPhone.trim().replaceAll("[^0-9+]", "");
+        if (cleaned.startsWith("+91")) {
+            cleaned = cleaned.substring(3);
+        } else if (cleaned.startsWith("91") && cleaned.length() == 12) {
+            cleaned = cleaned.substring(2);
+        }
+        if (cleaned.startsWith("0") && cleaned.length() == 11) {
+            cleaned = cleaned.substring(1);
+        }
+        return cleaned;
     }
 
     private SmsResponseDto handleReport(SmsResponseDto response, String[] tokens, String senderPhone, String msgId) {
@@ -209,16 +261,23 @@ public class SmsGatewayService {
         }
 
         // Lookup by species name (e.g., COW, BUFFALO, GOAT) among caller's owned animals
+        String normalizedSender = normalizePhoneNumber(senderPhone);
         List<Animal> callerAnimals = animalRepository.findByOwnerMobile(senderPhone);
+        if (callerAnimals.isEmpty() && !normalizedSender.equals(senderPhone)) {
+            callerAnimals = animalRepository.findByOwnerMobile(normalizedSender);
+        }
         if (callerAnimals.isEmpty()) {
             Optional<User> userOpt = userRepository.findByMobile(senderPhone);
+            if (userOpt.isEmpty() && !normalizedSender.equals(senderPhone)) {
+                userOpt = userRepository.findByMobile(normalizedSender);
+            }
             if (userOpt.isPresent()) {
                 callerAnimals = animalRepository.findByFarmerId(userOpt.get().getId());
             }
         }
 
         // Fallback for default demo farmer
-        if (callerAnimals.isEmpty() && "9876543210".equals(senderPhone)) {
+        if (callerAnimals.isEmpty() && ("9876543210".equals(senderPhone) || "9876543210".equals(normalizedSender))) {
             callerAnimals = animalRepository.findAll().stream().limit(3).toList();
         }
 
@@ -240,10 +299,16 @@ public class SmsGatewayService {
     }
 
     private boolean isAnimalOwnedByCaller(Animal animal, String senderPhone) {
-        if (animal.getOwnerMobile() != null && animal.getOwnerMobile().equals(senderPhone)) {
-            return true;
+        String normalizedSender = normalizePhoneNumber(senderPhone);
+        if (animal.getOwnerMobile() != null && !animal.getOwnerMobile().isBlank()) {
+            if (normalizePhoneNumber(animal.getOwnerMobile()).equals(normalizedSender)) {
+                return true;
+            }
         }
-        Optional<User> userOpt = userRepository.findByMobile(senderPhone);
+        Optional<User> userOpt = userRepository.findByMobile(normalizedSender);
+        if (userOpt.isEmpty() && !normalizedSender.equals(senderPhone)) {
+            userOpt = userRepository.findByMobile(senderPhone);
+        }
         return userOpt.isPresent() && animal.getFarmerId() != null && animal.getFarmerId().equals(userOpt.get().getId());
     }
 

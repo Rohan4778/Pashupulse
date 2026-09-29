@@ -25,6 +25,18 @@ export interface QueuedDiseaseReport {
     voiceNoteDuration?: string;
     latitude?: number;
     longitude?: number;
+    locationAccuracyMeters?: number;
+    weatherContext?: {
+      temperatureC: number;
+      humidityPercent: number;
+      rainfallMm: number;
+      windSpeedKmh: number;
+      condition: string;
+      observedAt: string;
+      source: string;
+      unavailable?: boolean;
+    };
+    weatherUnavailable?: boolean;
   };
   serverCaseNumber?: string;
   serverRiskScore?: number;

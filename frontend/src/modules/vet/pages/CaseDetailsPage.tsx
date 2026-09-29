@@ -19,7 +19,7 @@ import { AISuggestionPanel } from '../components/AISuggestionPanel';
 
 export const CaseDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { cases, updateCaseStatus, fetchVetData } = useVetStore();
 
   useEffect(() => {
@@ -126,7 +126,7 @@ export const CaseDetailsPage: React.FC = () => {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-gray-50 p-4 rounded-2xl border border-gray-100">
                 <div>
                   <span className="text-gray-400 block text-[10px] uppercase font-bold">
-                    Species
+                    {language === 'mr' ? 'प्रजाती' : language === 'hi' ? 'प्रजाति' : 'Species'}
                   </span>
                   <span className="font-bold text-gray-900 text-sm capitalize">
                     {currentCase.animalType}
@@ -134,7 +134,7 @@ export const CaseDetailsPage: React.FC = () => {
                 </div>
                 <div>
                   <span className="text-gray-400 block text-[10px] uppercase font-bold">
-                    Breed
+                    {language === 'mr' ? 'जात / वाण' : language === 'hi' ? 'नस्ल' : 'Breed'}
                   </span>
                   <span className="font-bold text-gray-900 text-sm">
                     {currentCase.breed}
@@ -142,7 +142,7 @@ export const CaseDetailsPage: React.FC = () => {
                 </div>
                 <div>
                   <span className="text-gray-400 block text-[10px] uppercase font-bold">
-                    Age
+                    {language === 'mr' ? 'वय' : language === 'hi' ? 'आयु' : 'Age'}
                   </span>
                   <span className="font-bold text-gray-900 text-sm">
                     {currentCase.age}
@@ -150,7 +150,7 @@ export const CaseDetailsPage: React.FC = () => {
                 </div>
                 <div>
                   <span className="text-gray-400 block text-[10px] uppercase font-bold">
-                    Ear Tag ID
+                    {language === 'mr' ? 'इअर टॅग आयडी' : language === 'hi' ? 'ईयर टैग आईडी' : 'Ear Tag ID'}
                   </span>
                   <span className="font-mono font-bold text-gray-900 text-sm">
                     {currentCase.tagId || '—'}
@@ -202,7 +202,7 @@ export const CaseDetailsPage: React.FC = () => {
             {/* Symptoms Tags */}
             <div className="space-y-1.5">
               <span className="text-xs font-bold text-gray-500 uppercase tracking-wider block">
-                Observed Symptoms
+                {language === 'mr' ? 'नोंदवलेली लक्षणे' : language === 'hi' ? 'देखे गए लक्षण' : 'Observed Symptoms'}
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {currentCase.symptoms.map((sKey, i) => {
@@ -222,7 +222,7 @@ export const CaseDetailsPage: React.FC = () => {
             {/* Farmer Description */}
             <div className="space-y-1.5 pt-2">
               <span className="text-xs font-bold text-gray-500 uppercase tracking-wider block">
-                Farmer Case Notes
+                {language === 'mr' ? 'पशुपालकाची नोंद / तक्रार' : language === 'hi' ? 'किसान की केस टिप्पणी' : 'Farmer Case Notes'}
               </span>
               <p className="text-xs sm:text-sm text-gray-800 bg-gray-50 p-4 rounded-2xl border border-gray-100 leading-relaxed italic">
                 "{currentCase.description}"
@@ -233,7 +233,7 @@ export const CaseDetailsPage: React.FC = () => {
             {currentCase.photoUrls && currentCase.photoUrls.length > 0 && (
               <div className="space-y-2 pt-2">
                 <span className="text-xs font-bold text-gray-500 uppercase tracking-wider block">
-                  Lesion / Clinical Photos
+                  {language === 'mr' ? 'जखमेचे / क्लिनिकल छायाचित्रे' : language === 'hi' ? 'घाव / नैदानिक तस्वीरें' : 'Lesion / Clinical Photos'}
                 </span>
                 <div className="flex items-center gap-3">
                   {currentCase.photoUrls.map((url, idx) => (

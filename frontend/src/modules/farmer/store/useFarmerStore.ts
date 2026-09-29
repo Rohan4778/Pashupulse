@@ -10,8 +10,9 @@ import {
 } from '../types/farmer.types';
 import { farmApi } from '../../../services/api/farmApi';
 import { animalApi } from '../../../services/api/animalApi';
-import { diseaseReportApi } from '../../../services/api/diseaseReportApi';
+import { diseaseReportApi, LocationPayload, WeatherContextPayload } from '../../../services/api/diseaseReportApi';
 import { caseApi } from '../../../services/api/caseApi';
+import { vaccinationApi } from '../../../services/api/vaccinationApi';
 
 const FARMER_STORE_KEY = 'pashu_farmer_data_v1';
 
@@ -375,20 +376,44 @@ const INITIAL_TIMELINES: PassportTimelineEntry[] = [
   },
 ];
 
-const loadInitialData = (): FarmerStoreData => {
+const getStoreKey = () => {
   try {
-    const raw = localStorage.getItem(FARMER_STORE_KEY);
+    const raw = localStorage.getItem('pashu_auth_session');
+    if (raw) {
+      const user = JSON.parse(raw);
+      if (user?.id) return `pashu_farmer_data_${user.id}`;
+      if (user?.mobile) return `pashu_farmer_data_${user.mobile}`;
+    }
+  } catch {}
+  return FARMER_STORE_KEY;
+};
+
+const isDemoUser = () => {
+  try {
+    const raw = localStorage.getItem('pashu_auth_session');
+    if (raw) {
+      const user = JSON.parse(raw);
+      return user?.mobile === '9876543210';
+    }
+  } catch {}
+  return false;
+};
+
+const loadInitialData = (): FarmerStoreData => {
+  const storeKey = getStoreKey();
+  try {
+    const raw = localStorage.getItem(storeKey);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.animals) && parsed.animals.length > 0) {
+      if (parsed) {
         return {
-          animals: parsed.animals,
-          cases: Array.isArray(parsed.cases) ? parsed.cases : INITIAL_CASES,
-          vaccinations: Array.isArray(parsed.vaccinations) ? parsed.vaccinations : INITIAL_VACCINATIONS,
+          animals: Array.isArray(parsed.animals) ? parsed.animals : [],
+          cases: Array.isArray(parsed.cases) ? parsed.cases : [],
+          vaccinations: Array.isArray(parsed.vaccinations) ? parsed.vaccinations : [],
           advisories: Array.isArray(parsed.advisories) ? parsed.advisories : INITIAL_ADVISORIES,
-          passportTimelines: Array.isArray(parsed.passportTimelines) ? parsed.passportTimelines : INITIAL_TIMELINES,
-          farms: Array.isArray(parsed.farms) ? parsed.farms : INITIAL_FARMS,
-          currentFarm: parsed.currentFarm || INITIAL_FARMS[0],
+          passportTimelines: Array.isArray(parsed.passportTimelines) ? parsed.passportTimelines : [],
+          farms: Array.isArray(parsed.farms) ? parsed.farms : [],
+          currentFarm: parsed.currentFarm || null,
         };
       }
     }
@@ -396,14 +421,28 @@ const loadInitialData = (): FarmerStoreData => {
     console.error('Error loading farmer store from storage:', err);
   }
 
+  // Only demo farmer (9876543210) gets default seed data
+  if (isDemoUser()) {
+    return {
+      animals: INITIAL_ANIMALS,
+      cases: INITIAL_CASES,
+      vaccinations: INITIAL_VACCINATIONS,
+      advisories: INITIAL_ADVISORIES,
+      passportTimelines: INITIAL_TIMELINES,
+      farms: INITIAL_FARMS,
+      currentFarm: INITIAL_FARMS[0],
+    };
+  }
+
+  // Brand-new or authenticated farmers start with clean empty state until synced with backend
   return {
-    animals: INITIAL_ANIMALS,
-    cases: INITIAL_CASES,
-    vaccinations: INITIAL_VACCINATIONS,
+    animals: [],
+    cases: [],
+    vaccinations: [],
     advisories: INITIAL_ADVISORIES,
-    passportTimelines: INITIAL_TIMELINES,
-    farms: INITIAL_FARMS,
-    currentFarm: INITIAL_FARMS[0],
+    passportTimelines: [],
+    farms: [],
+    currentFarm: null,
   };
 };
 
@@ -421,7 +460,14 @@ interface FarmerState extends FarmerStoreData {
   addAnimal: (animal: Omit<Animal, 'id' | 'registeredDate'>) => Promise<Animal>;
   updateAnimal: (id: string, updates: Partial<Animal>) => void;
   deleteAnimal: (id: string) => void;
-  submitSymptomReport: (report: Omit<SymptomReport, 'id' | 'reportDate' | 'status'> & { latitude?: number; longitude?: number }) => Promise<SubmitReportResult>;
+  submitSymptomReport: (report: Omit<SymptomReport, 'id' | 'reportDate' | 'status'> & {
+    latitude?: number;
+    longitude?: number;
+    locationAccuracyMeters?: number;
+    location?: LocationPayload;
+    weatherContext?: WeatherContextPayload;
+    weatherUnavailable?: boolean;
+  }) => Promise<SubmitReportResult>;
   markVaccineCompleted: (id: string) => void;
   resetToDefaults: () => void;
 }
@@ -431,6 +477,7 @@ export const useFarmerStore = create<FarmerState>((set, get) => {
 
   const persist = (data: Partial<FarmerStoreData>) => {
     try {
+      const storeKey = getStoreKey();
       const current = {
         animals: get().animals,
         cases: get().cases,
@@ -441,7 +488,7 @@ export const useFarmerStore = create<FarmerState>((set, get) => {
         currentFarm: get().currentFarm,
         ...data,
       };
-      localStorage.setItem(FARMER_STORE_KEY, JSON.stringify(current));
+      localStorage.setItem(storeKey, JSON.stringify(current));
     } catch (err) {
       console.error('Failed to persist farmer data:', err);
     }
@@ -516,16 +563,55 @@ export const useFarmerStore = create<FarmerState>((set, get) => {
           }
         }
 
+        // 4. Fetch Vaccinations
+        let vaccinations = get().vaccinations;
+        try {
+          const vacRes = await vaccinationApi.getVaccinations();
+          if (vacRes.success && Array.isArray(vacRes.data)) {
+            vaccinations = vacRes.data.map((v: any) => ({
+              id: v.id,
+              animalId: v.animalId,
+              animalName: v.animalName || `Animal #${v.animalId}`,
+              animalType: (v.animalType as any) || 'cow',
+              animalCategory: v.animalCategory,
+              customAnimalName: v.customAnimalName,
+              vaccineName: v.vaccineName,
+              diseaseTarget: v.diseaseTarget,
+              dueDate: v.dueDate,
+              completedDate: v.completedDate || undefined,
+              status: (v.status as any) || 'upcoming',
+              batchNumber: v.batchNumber || undefined,
+              dispensaryName: v.dispensaryName || 'Veterinary Dispensary',
+            }));
+          }
+        } catch (vErr) {
+          const isDemoExplicit = (import.meta as any).env?.VITE_DEMO_MODE === 'true';
+          if (!isDemoExplicit) {
+            console.error('Backend vaccination API fetch error:', vErr);
+          }
+        }
+
+        // 5. Strictly scope cases and vaccinations to the farmer's owned animals
+        const ownedAnimalIds = new Set(animals.map((a) => a.id));
+        if (animals.length === 0) {
+          vaccinations = [];
+          cases = [];
+        } else {
+          vaccinations = vaccinations.filter((v) => ownedAnimalIds.has(v.animalId));
+          cases = cases.filter((c) => ownedAnimalIds.has(c.animalId));
+        }
+
         set({
           farms,
           currentFarm,
           animals,
           cases,
+          vaccinations,
           isLoading: false,
           error: null,
         });
 
-        persist({ farms, currentFarm, animals, cases });
+        persist({ farms, currentFarm, animals, cases, vaccinations });
       } catch (err: any) {
         set({ isLoading: false, error: err?.message || 'Failed to sync with backend' });
       }
@@ -647,8 +733,16 @@ export const useFarmerStore = create<FarmerState>((set, get) => {
           description: reportData.description,
           photoUrl: reportData.photoUrl,
           voiceNoteDuration: reportData.voiceNoteDuration,
-          latitude: reportData.latitude || 17.6805,
-          longitude: reportData.longitude || 74.0183,
+          latitude: reportData.latitude,
+          longitude: reportData.longitude,
+          locationAccuracyMeters: reportData.locationAccuracyMeters,
+          location: reportData.location || (reportData.latitude && reportData.longitude ? {
+            latitude: reportData.latitude,
+            longitude: reportData.longitude,
+            accuracyMeters: reportData.locationAccuracyMeters,
+          } : undefined),
+          weatherContext: reportData.weatherContext,
+          weatherUnavailable: reportData.weatherUnavailable,
         });
 
         if (res.success && res.data) {
@@ -755,15 +849,25 @@ export const useFarmerStore = create<FarmerState>((set, get) => {
     },
 
     resetToDefaults: () => {
-      const defaultData: FarmerStoreData = {
-        animals: INITIAL_ANIMALS,
-        cases: INITIAL_CASES,
-        vaccinations: INITIAL_VACCINATIONS,
-        advisories: INITIAL_ADVISORIES,
-        passportTimelines: INITIAL_TIMELINES,
-        farms: INITIAL_FARMS,
-        currentFarm: INITIAL_FARMS[0],
-      };
+      const defaultData: FarmerStoreData = isDemoUser()
+        ? {
+            animals: INITIAL_ANIMALS,
+            cases: INITIAL_CASES,
+            vaccinations: INITIAL_VACCINATIONS,
+            advisories: INITIAL_ADVISORIES,
+            passportTimelines: INITIAL_TIMELINES,
+            farms: INITIAL_FARMS,
+            currentFarm: INITIAL_FARMS[0],
+          }
+        : {
+            animals: [],
+            cases: [],
+            vaccinations: [],
+            advisories: INITIAL_ADVISORIES,
+            passportTimelines: [],
+            farms: [],
+            currentFarm: null,
+          };
       persist(defaultData);
       set({ ...defaultData });
     },

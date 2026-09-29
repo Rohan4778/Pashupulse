@@ -46,9 +46,19 @@ public class FarmService {
         }
     }
 
+    private Optional<UUID> getAuthenticatedFarmerId() {
+        Optional<UUID> currentUserId = SecurityUtils.getCurrentUserUuid();
+        if (currentUserId.isEmpty()) {
+            currentUserId = SecurityUtils.getCurrentUserId()
+                    .flatMap(userRepository::findByMobile)
+                    .map(User::getId);
+        }
+        return currentUserId;
+    }
+
     public List<Farm> getAllFarms() {
         if (SecurityUtils.isFarmer()) {
-            Optional<UUID> currentUserId = SecurityUtils.getCurrentUserUuid();
+            Optional<UUID> currentUserId = getAuthenticatedFarmerId();
             if (currentUserId.isPresent()) {
                 return farmRepository.findByFarmerId(currentUserId.get());
             }
@@ -61,7 +71,7 @@ public class FarmService {
                 .orElseThrow(() -> new ResourceNotFoundException("Farm not found with id: " + id));
 
         if (SecurityUtils.isFarmer()) {
-            Optional<UUID> currentUserId = SecurityUtils.getCurrentUserUuid();
+            Optional<UUID> currentUserId = getAuthenticatedFarmerId();
             if (currentUserId.isPresent() && !farm.getFarmerId().equals(currentUserId.get())) {
                 throw new AccessDeniedException("You do not have permission to access this farm.");
             }
@@ -76,10 +86,18 @@ public class FarmService {
 
     @Transactional
     public Farm createFarm(FarmCreateRequest request) {
-        UUID farmerId = request.getFarmerId();
-        if (farmerId == null) {
-            farmerId = SecurityUtils.getCurrentUserUuid()
-                    .orElseThrow(() -> new IllegalArgumentException("Farmer identity must be authenticated or provided."));
+        UUID farmerId;
+        if (SecurityUtils.isFarmer()) {
+            // Step 14.6 / MED-03: Server-side owner authorization for FARMER requests
+            // Do NOT trust client-supplied farmerId; always force owner to authenticated farmer.
+            farmerId = getAuthenticatedFarmerId()
+                    .orElseThrow(() -> new AccessDeniedException("Authenticated farmer identity could not be resolved."));
+        } else {
+            farmerId = request.getFarmerId();
+            if (farmerId == null) {
+                farmerId = getAuthenticatedFarmerId()
+                        .orElseThrow(() -> new IllegalArgumentException("Farmer identity must be authenticated or provided."));
+            }
         }
 
         Farm farm = new Farm();

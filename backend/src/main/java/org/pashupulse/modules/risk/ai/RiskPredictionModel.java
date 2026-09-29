@@ -67,6 +67,21 @@ public class RiskPredictionModel {
             double vaccinationVulnerability,
             double spatialClusteringIndex,
             double vectorStressIndex) {
+        return predict(caseCount7d, criticalUrgentRatio, dominantDiseaseVelocity,
+                biosecurityDeficit, vaccinationVulnerability, spatialClusteringIndex, vectorStressIndex,
+                null, null);
+    }
+
+    public ModelInferenceResult predict(
+            int caseCount7d,
+            double criticalUrgentRatio,
+            double dominantDiseaseVelocity,
+            double biosecurityDeficit,
+            double vaccinationVulnerability,
+            double spatialClusteringIndex,
+            double vectorStressIndex,
+            String spatialEvidenceValue,
+            String spatialEvidenceExplanation) {
 
         // Normalize features into [0.0, 1.0]
         double normCaseCount = Math.min(1.0, caseCount7d / 12.0);
@@ -141,12 +156,26 @@ public class RiskPredictionModel {
             }
             if (normClustering > 0.1) {
                 double pct = Math.round(((wSpatialClustering * normClustering) / totalWeightedPositive) * 1000.0) / 10.0;
+                String factorValue = (spatialEvidenceValue != null && !spatialEvidenceValue.isBlank())
+                        ? spatialEvidenceValue
+                        : "Co-located within 5 km radius";
+                String factorExplanation = (spatialEvidenceExplanation != null && !spatialEvidenceExplanation.isBlank())
+                        ? spatialEvidenceExplanation
+                        : "Spatial clustering of reported cases is associated with elevated local surveillance risk.";
                 factors.add(new RiskFactorContribution(
                         "Micro-Spatial Clustering",
-                        "Co-located within 5 km radius",
+                        factorValue,
                         pct >= 20.0 ? "HIGH" : (pct >= 10.0 ? "MEDIUM" : "LOW"),
                         "+" + pct + "%",
-                        "Spatial clustering of reported cases is associated with elevated local surveillance risk."
+                        factorExplanation
+                ));
+            } else if (caseCount7d > 0 && spatialEvidenceExplanation != null && !spatialEvidenceExplanation.isBlank()) {
+                factors.add(new RiskFactorContribution(
+                        "Micro-Spatial Clustering",
+                        spatialEvidenceValue != null ? spatialEvidenceValue : "Dispersed / Insufficient coordinates",
+                        "LOW",
+                        "+0.0%",
+                        spatialEvidenceExplanation
                 ));
             }
             if (normVector > 0.2) {

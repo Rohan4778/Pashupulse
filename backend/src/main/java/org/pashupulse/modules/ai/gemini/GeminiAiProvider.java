@@ -9,10 +9,13 @@ import org.pashupulse.modules.ai.AiProvider;
 import org.pashupulse.modules.ai.dto.PossibleConditionDto;
 import org.pashupulse.modules.ai.dto.StructuredSymptomAssessment;
 import org.pashupulse.modules.ai.dto.SymptomAssessmentContext;
+import org.pashupulse.modules.ai.gemini.dto.GeminiBlob;
 import org.pashupulse.modules.ai.gemini.dto.GeminiContent;
 import org.pashupulse.modules.ai.gemini.dto.GeminiGenerationConfig;
+import org.pashupulse.modules.ai.gemini.dto.GeminiPart;
 import org.pashupulse.modules.ai.gemini.dto.GeminiRequestDto;
 import org.pashupulse.modules.ai.gemini.dto.GeminiResponseDto;
+import org.pashupulse.modules.animal.dto.AnimalImageAnalysisResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -111,18 +114,26 @@ public class GeminiAiProvider implements AiProvider, AiAdvisoryProvider {
 
         // 4. Call Gemini
         GeminiResponseDto response = geminiClient.generateContent(request);
-        String rawJson = response.extractFirstText();
+        String rawText = response.extractFirstText();
 
-        if (rawJson == null || rawJson.isBlank()) {
-            throw new GeminiApiException("Gemini returned an empty response body", 502);
+        if (rawText == null || rawText.isBlank()) {
+            throw new GeminiApiException("Gemini returned an empty response body", 502, GeminiApiException.ErrorCategory.NON_TRANSIENT);
         }
+
+        String rawJson = stripMarkdownCodeFences(rawText);
 
         try {
             StructuredSymptomAssessment assessment = objectMapper.readValue(rawJson, StructuredSymptomAssessment.class);
             assessment.setAiProvider("GEMINI");
             assessment.setAiModel(geminiProperties.getModel());
             assessment.setAssessmentSource("AI_GEMINI");
-            assessment.setLatencyMs(System.currentTimeMillis() - startMs);
+            long attemptLatency = response.getLastAttemptLatencyMs() > 0 ? response.getLastAttemptLatencyMs() : (System.currentTimeMillis() - startMs);
+            long totalLatency = response.getTotalLatencyMs() > 0 ? response.getTotalLatencyMs() : (System.currentTimeMillis() - startMs);
+            assessment.setLatencyMs(attemptLatency);
+            assessment.setTotalLatencyMs(totalLatency);
+            assessment.setAttemptCount(response.getAttemptCount() > 0 ? response.getAttemptCount() : 1);
+            assessment.setRetryCount(response.getRetryCount());
+            assessment.setRawResponseJson(rawJson);
 
             // 5. Apply Safety Sanitization & Validation
             sanitizeAssessment(assessment);
@@ -131,7 +142,7 @@ public class GeminiAiProvider implements AiProvider, AiAdvisoryProvider {
 
         } catch (Exception ex) {
             log.error("[GeminiAiProvider] Failed to parse structured JSON response from Gemini: {}", rawJson, ex);
-            throw new GeminiApiException("Malformed JSON returned by Gemini: " + ex.getMessage(), 502);
+            throw new GeminiApiException("Malformed JSON returned by Gemini: " + ex.getMessage(), ex, 502, GeminiApiException.ErrorCategory.NON_TRANSIENT);
         }
     }
 
@@ -214,11 +225,13 @@ public class GeminiAiProvider implements AiProvider, AiAdvisoryProvider {
         request.setContents(List.of(new GeminiContent("user", prompt.toString())));
 
         GeminiResponseDto response = geminiClient.generateContent(request);
-        String rawJson = response.extractFirstText();
+        String rawText = response.extractFirstText();
 
-        if (rawJson == null || rawJson.isBlank()) {
-            throw new GeminiApiException("Gemini returned empty advisory JSON", 502);
+        if (rawText == null || rawText.isBlank()) {
+            throw new GeminiApiException("Gemini returned empty advisory JSON", 502, GeminiApiException.ErrorCategory.NON_TRANSIENT);
         }
+
+        String rawJson = stripMarkdownCodeFences(rawText);
 
         try {
             Map<String, Object> map = objectMapper.readValue(rawJson, new TypeReference<Map<String, Object>>() {});
@@ -269,11 +282,34 @@ public class GeminiAiProvider implements AiProvider, AiAdvisoryProvider {
 
         } catch (Exception ex) {
             log.error("[GeminiAiProvider] Error parsing advisory response: {}", rawJson, ex);
-            throw new GeminiApiException("Failed to parse Gemini advisory response: " + ex.getMessage(), 502);
+            throw new GeminiApiException("Failed to parse Gemini advisory response: " + ex.getMessage(), ex, 502, GeminiApiException.ErrorCategory.NON_TRANSIENT);
         }
     }
 
+    public static String stripMarkdownCodeFences(String text) {
+        if (text == null) return null;
+        String trimmed = text.trim();
+        if (trimmed.startsWith("```json")) {
+            trimmed = trimmed.substring(7);
+        } else if (trimmed.startsWith("```JSON")) {
+            trimmed = trimmed.substring(7);
+        } else if (trimmed.startsWith("```")) {
+            trimmed = trimmed.substring(3);
+        }
+        if (trimmed.endsWith("```")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 3);
+        }
+        return trimmed.trim();
+    }
+
     private void sanitizeAssessment(StructuredSymptomAssessment assessment) {
+        if (assessment.getConfidence() == null || assessment.getConfidence().isBlank()) {
+            assessment.setConfidence("Moderate");
+        }
+        if (assessment.getOverallAssessment() == null || assessment.getOverallAssessment().isBlank()) {
+            assessment.setOverallAssessment("Syndromic veterinary assessment.");
+        }
+
         // Sanitize string fields through AdvisorySafetyValidator patterns
         if (assessment.getOverallAssessment() != null) {
             assessment.setOverallAssessment(safetyValidator.sanitizeText(assessment.getOverallAssessment(), true));
@@ -363,6 +399,162 @@ public class GeminiAiProvider implements AiProvider, AiAdvisoryProvider {
 
         schema.put("properties", props);
         schema.put("required", List.of("title", "summary", "content", "immediateActions", "preventionActions", "riskLevel"));
+        return schema;
+    }
+
+    public AnimalImageAnalysisResponse analyzeAnimalImage(byte[] imageBytes, String mimeType) {
+        if (!isAvailable()) {
+            throw new GeminiApiException("Gemini is not configured or disabled", 503);
+        }
+        if (imageBytes == null || imageBytes.length == 0) {
+            throw new IllegalArgumentException("Image bytes cannot be empty");
+        }
+
+        long startMs = System.currentTimeMillis();
+
+        GeminiRequestDto request = new GeminiRequestDto();
+
+        String systemPrompt = """
+                You are assisting livestock field workers with preliminary animal image observation.
+
+                Analyze ONLY what can reasonably be observed from the supplied image.
+
+                Return JSON only.
+
+                Do NOT claim veterinary diagnosis.
+                Do NOT invent measurements.
+                Do NOT provide medication or dosage.
+                Do NOT claim exact animal weight from an image.
+                Do NOT claim disease absence/presence with certainty.
+                Do NOT fabricate confidence.
+
+                Identify:
+                1. likely animal species/category
+                2. possible breed/type if visually distinguishable
+                3. visible physical observations
+                4. image quality
+                5. whether the image is suitable for preliminary identification
+                6. uncertainty/limitations
+
+                If breed cannot be reliably determined, return null/unknown rather than guessing.
+
+                If the image is unclear or does not contain an animal, explicitly state that.
+                """;
+
+        request.setSystemInstruction(new GeminiContent("system", systemPrompt));
+
+        GeminiGenerationConfig config = new GeminiGenerationConfig();
+        config.setResponseMimeType("application/json");
+        config.setTemperature(0.2);
+        config.setMaxOutputTokens(1500);
+        config.setResponseSchema(buildAnimalImageAnalysisSchema());
+        request.setGenerationConfig(config);
+
+        String base64Image = Base64.getEncoder().encodeToString(imageBytes);
+        List<GeminiPart> parts = List.of(
+                new GeminiPart(new GeminiBlob(mimeType, base64Image)),
+                new GeminiPart("Please analyze this animal image according to the instructions and return JSON conforming to the schema.")
+        );
+        GeminiContent content = new GeminiContent();
+        content.setRole("user");
+        content.setParts(parts);
+        request.setContents(List.of(content));
+
+        log.info("[GeminiAiProvider] Invoking multimodal animal image analysis (size={} bytes, mimeType={})",
+                imageBytes.length, mimeType);
+
+        GeminiResponseDto response = geminiClient.generateContent(request);
+
+        String rawJson = null;
+        if (response != null && response.getCandidates() != null && !response.getCandidates().isEmpty()) {
+            var candidate = response.getCandidates().get(0);
+            if (candidate.getContent() != null && candidate.getContent().getParts() != null && !candidate.getContent().getParts().isEmpty()) {
+                rawJson = candidate.getContent().getParts().get(0).getText();
+            }
+        }
+
+        if (rawJson == null || rawJson.isBlank()) {
+            throw new GeminiApiException("Empty or null response received from Gemini image analysis", 502);
+        }
+
+        rawJson = stripMarkdownCodeFences(rawJson);
+
+        try {
+            AnimalImageAnalysisResponse result = objectMapper.readValue(rawJson, AnimalImageAnalysisResponse.class);
+            sanitizeImageAnalysis(result);
+            log.info("[GeminiAiProvider] Multimodal analysis completed in {}ms: species={}, breed={}, confidence={}",
+                    System.currentTimeMillis() - startMs, result.getSpecies(), result.getPossibleBreed(), result.getBreedConfidence());
+            return result;
+        } catch (Exception ex) {
+            log.error("[GeminiAiProvider] Error parsing animal image analysis JSON: {}", rawJson, ex);
+            throw new GeminiApiException("Failed to parse Gemini image analysis response: " + ex.getMessage(), ex, 502, GeminiApiException.ErrorCategory.NON_TRANSIENT);
+        }
+    }
+
+    private void sanitizeImageAnalysis(AnimalImageAnalysisResponse response) {
+        if (response.getSpecies() != null) {
+            response.setSpecies(safetyValidator.sanitizeText(response.getSpecies(), false));
+        }
+        if (response.getPossibleBreed() != null) {
+            response.setPossibleBreed(safetyValidator.sanitizeText(response.getPossibleBreed(), false));
+        }
+        if (response.getBreedConfidence() == null || response.getBreedConfidence().isBlank()) {
+            response.setBreedConfidence("UNKNOWN");
+        } else {
+            String conf = response.getBreedConfidence().toUpperCase().trim();
+            if (!List.of("LOW", "MODERATE", "HIGH", "UNKNOWN").contains(conf)) {
+                conf = "UNKNOWN";
+            }
+            response.setBreedConfidence(conf);
+        }
+
+        if (response.getImageQuality() == null || response.getImageQuality().isBlank()) {
+            response.setImageQuality("FAIR");
+        } else {
+            String qual = response.getImageQuality().toUpperCase().trim();
+            if (!List.of("POOR", "FAIR", "GOOD").contains(qual)) {
+                qual = "FAIR";
+            }
+            response.setImageQuality(qual);
+        }
+
+        if (response.getVisibleObservations() != null) {
+            List<String> sanitizedObs = new ArrayList<>();
+            for (String obs : response.getVisibleObservations()) {
+                String s = safetyValidator.sanitizeText(obs, false);
+                s = s.replaceAll("(?i)\\b\\d+(\\.\\d+)?\\s*(kg|kilogram|lbs?|pounds?)\\b", "[weight omitted]");
+                sanitizedObs.add(s);
+            }
+            response.setVisibleObservations(sanitizedObs);
+        }
+
+        if (response.getLimitations() != null) {
+            List<String> sanitizedLimits = new ArrayList<>();
+            for (String lim : response.getLimitations()) {
+                sanitizedLimits.add(safetyValidator.sanitizeText(lim, false));
+            }
+            response.setLimitations(sanitizedLimits);
+        }
+
+        response.setDisclaimer("Preliminary AI observation — verify with a veterinarian.");
+    }
+
+    private Map<String, Object> buildAnimalImageAnalysisSchema() {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "OBJECT");
+
+        Map<String, Object> props = new LinkedHashMap<>();
+        props.put("species", Map.of("type", "STRING"));
+        props.put("possibleBreed", Map.of("type", "STRING"));
+        props.put("breedConfidence", Map.of("type", "STRING", "enum", List.of("LOW", "MODERATE", "HIGH", "UNKNOWN")));
+        props.put("visibleObservations", Map.of("type", "ARRAY", "items", Map.of("type", "STRING")));
+        props.put("imageQuality", Map.of("type", "STRING", "enum", List.of("POOR", "FAIR", "GOOD")));
+        props.put("animalVisible", Map.of("type", "BOOLEAN"));
+        props.put("suitableForIdentification", Map.of("type", "BOOLEAN"));
+        props.put("limitations", Map.of("type", "ARRAY", "items", Map.of("type", "STRING")));
+
+        schema.put("properties", props);
+        schema.put("required", List.of("species", "breedConfidence", "visibleObservations", "imageQuality", "animalVisible", "suitableForIdentification", "limitations"));
         return schema;
     }
 }

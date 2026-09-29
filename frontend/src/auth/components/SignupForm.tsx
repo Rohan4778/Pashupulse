@@ -65,7 +65,20 @@ export const SignupForm: React.FC = () => {
       return;
     }
 
-    if (!formData.fullName.trim() || !formData.mobile.trim() || !formData.password.trim()) {
+    const isFarmerMissingVillage = selectedRole === 'farmer' && !formData.villagePincode.trim();
+    const isVetMissingFields =
+      selectedRole === 'vet' && (!formData.vetRegNo.trim() || !formData.districtAssigned.trim());
+    const isOfficerMissingFields =
+      selectedRole === 'officer' && (!formData.department.trim() || !formData.jurisdiction.trim());
+
+    if (
+      !formData.fullName.trim() ||
+      !formData.mobile.trim() ||
+      !formData.password.trim() ||
+      isFarmerMissingVillage ||
+      isVetMissingFields ||
+      isOfficerMissingFields
+    ) {
       setFormError(page.errors.fillRequired);
       return;
     }
@@ -87,7 +100,14 @@ export const SignupForm: React.FC = () => {
     if (res.success && res.targetRoute) {
       navigate(res.targetRoute, { replace: true });
     } else if (res.error) {
-      const errorMsg = (page.errors as Record<string, string>)[res.error] || page.errors.fillRequired;
+      const errorKey = res.error as string;
+      const localizedError = (page.errors as Record<string, string>)[errorKey];
+      const isDuplicateMobile =
+        errorKey === 'mobileExists' ||
+        errorKey.toLowerCase().includes('already registered') ||
+        errorKey.toLowerCase().includes('already exists');
+
+      const errorMsg = localizedError || (isDuplicateMobile ? page.errors.mobileExists : errorKey);
       setFormError(errorMsg);
     }
   };
@@ -142,7 +162,16 @@ export const SignupForm: React.FC = () => {
       {(formError || error) && (
         <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2.5">
           <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-          <span>{formError || (page.errors as Record<string, string>)[error!] || page.errors.fillRequired}</span>
+          <span>
+            {formError ||
+              (error && (page.errors as Record<string, string>)[error]) ||
+              (error &&
+              (error.toLowerCase().includes('already registered') ||
+                error.toLowerCase().includes('already exists'))
+                ? page.errors.mobileExists
+                : error) ||
+              page.errors.fillRequired}
+          </span>
         </div>
       )}
 

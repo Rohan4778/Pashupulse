@@ -4,6 +4,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -14,9 +16,21 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.Collections;
+import java.util.Locale;
+import java.util.Set;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+    private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
+
+    private static final Set<String> SUPPORTED_ROLES = Set.of(
+            "ROLE_FARMER",
+            "ROLE_VET",
+            "ROLE_OFFICER",
+            "ROLE_PARAVET",
+            "ROLE_ADMIN"
+    );
 
     private final JwtTokenProvider tokenProvider;
 
@@ -31,21 +45,37 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String jwt = getJwtFromRequest(request);
 
         if (StringUtils.hasText(jwt) && tokenProvider.validateToken(jwt)) {
-            String userId = tokenProvider.getUserIdFromToken(jwt);
-            String role = tokenProvider.getRoleFromToken(jwt);
+            try {
+                String userId = tokenProvider.getUserIdFromToken(jwt);
+                String rawRole = tokenProvider.getRoleFromToken(jwt);
+                String normalizedRole = normalizeAndValidateRole(rawRole);
 
-            String normalizedRole = (role != null && role.startsWith("ROLE_")) 
-                    ? role 
-                    : "ROLE_" + (role != null ? role.toUpperCase() : "ANONYMOUS");
-            SimpleGrantedAuthority authority = new SimpleGrantedAuthority(normalizedRole);
-            UsernamePasswordAuthenticationToken authentication =
-                    new UsernamePasswordAuthenticationToken(userId, null, Collections.singletonList(authority));
-            authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                if (StringUtils.hasText(userId) && normalizedRole != null) {
+                    SimpleGrantedAuthority authority = new SimpleGrantedAuthority(normalizedRole);
+                    UsernamePasswordAuthenticationToken authentication =
+                            new UsernamePasswordAuthenticationToken(userId, null, Collections.singletonList(authority));
+                    authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
-            SecurityContextHolder.getContext().setAuthentication(authentication);
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                } else {
+                    SecurityContextHolder.clearContext();
+                }
+            } catch (Exception ex) {
+                SecurityContextHolder.clearContext();
+                log.debug("[JwtAuthenticationFilter] Failed to set user authentication from token: {}", ex.getMessage());
+            }
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private String normalizeAndValidateRole(String role) {
+        if (!StringUtils.hasText(role)) {
+            return null;
+        }
+        String trimmed = role.trim().toUpperCase(Locale.ROOT);
+        String candidate = trimmed.startsWith("ROLE_") ? trimmed : "ROLE_" + trimmed;
+        return SUPPORTED_ROLES.contains(candidate) ? candidate : null;
     }
 
     private String getJwtFromRequest(HttpServletRequest request) {
@@ -56,4 +86,5 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         return null;
     }
 }
+
 

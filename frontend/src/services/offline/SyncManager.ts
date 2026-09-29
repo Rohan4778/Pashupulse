@@ -150,8 +150,11 @@ class SyncManager {
         description: report.payload.description,
         photoUrl: report.payload.photoUrl,
         voiceNoteDuration: report.payload.voiceNoteDuration,
-        latitude: report.payload.latitude || 17.6805,
-        longitude: report.payload.longitude || 74.0183,
+        latitude: report.payload.latitude,
+        longitude: report.payload.longitude,
+        locationAccuracyMeters: report.payload.locationAccuracyMeters,
+        weatherUnavailable: report.payload.weatherUnavailable,
+        weatherContext: report.payload.weatherContext,
       };
 
       const response = await syncApi.syncDiseaseReport(payload);

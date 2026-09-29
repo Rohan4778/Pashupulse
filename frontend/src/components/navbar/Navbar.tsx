@@ -4,6 +4,7 @@ import { Menu, X, UserPlus, LogIn } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { LanguageSelector } from './LanguageSelector';
+import { ThemeToggle } from '../../theme/ThemeToggle';
 import { UserMenu } from './UserMenu';
 import { Button } from '../common/Button';
 import { BrandLogo } from '../common/BrandLogo';
@@ -59,6 +60,7 @@ export const Navbar: React.FC = () => {
           {/* Desktop Right Actions: Language Selector + UserMenu OR Login/Signup */}
           <div className="hidden md:flex items-center gap-2.5 lg:gap-3">
             <LanguageSelector variant="navbar" />
+            <ThemeToggle variant="icon" />
 
             <div className="h-6 w-px bg-gray-200 mx-1" />
 
@@ -80,6 +82,7 @@ export const Navbar: React.FC = () => {
           {/* Mobile Right Controls: Language Selector / Avatar + Hamburger */}
           <div className="flex md:hidden items-center gap-2">
             <LanguageSelector variant="navbar" />
+            <ThemeToggle variant="icon" />
 
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}

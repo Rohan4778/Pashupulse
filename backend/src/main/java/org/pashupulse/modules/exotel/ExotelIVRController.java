@@ -5,6 +5,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -19,9 +21,11 @@ import java.util.Map;
 public class ExotelIVRController {
 
     private final ExotelIVRService exotelIVRService;
+    private final ExotelProperties exotelProperties;
 
-    public ExotelIVRController(ExotelIVRService exotelIVRService) {
+    public ExotelIVRController(ExotelIVRService exotelIVRService, ExotelProperties exotelProperties) {
         this.exotelIVRService = exotelIVRService;
+        this.exotelProperties = exotelProperties;
     }
 
     /**
@@ -32,9 +36,11 @@ public class ExotelIVRController {
      * Returns:
      * - HTTP 200 OK: Exotel routes to success branch.
      * - HTTP 400 Bad Request: Exotel routes to failure branch.
+     * - HTTP 401 Unauthorized: Missing, invalid, or unconfigured webhook token.
      */
     @GetMapping(value = "/ivr/passthru", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ExotelPassthruResponseDto> handlePassthru(
+            @RequestHeader(name = "X-Exotel-Token", required = false) String presentedToken,
             @RequestParam(name = "CallSid", required = false) String callSid,
             @RequestParam(name = "callSid", required = false) String fallbackCallSid,
             @RequestParam(name = "CallFrom", required = false) String callFrom,
@@ -61,6 +67,20 @@ public class ExotelIVRController {
         String effectiveDigits = (digits != null && !digits.isBlank()) ? digits : capitalDigits;
         String effectiveCustomField = (customField != null && !customField.isBlank()) ? customField : fallbackCustomField;
         String effectiveStage = (stage != null && !stage.isBlank()) ? stage : capitalStage;
+
+        if (!isWebhookAuthorized(presentedToken)) {
+            ExotelPassthruResponseDto errorDto = new ExotelPassthruResponseDto(
+                    "UNAUTHORIZED",
+                    effectiveCallSid != null ? effectiveCallSid : "UNKNOWN",
+                    null,
+                    effectiveDigits,
+                    "UNKNOWN",
+                    null,
+                    "Unauthorized Exotel webhook request"
+            );
+            errorDto.setStage(effectiveStage != null ? effectiveStage : "menu");
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(errorDto);
+        }
 
         try {
             ExotelPassthruResponseDto response = exotelIVRService.processPassthru(
@@ -100,6 +120,19 @@ public class ExotelIVRController {
         resp.put("transport", "HTTP_PASSTHRU");
         resp.put("timestamp", Instant.now().toString());
         return ResponseEntity.ok(resp);
+    }
+
+    private boolean isWebhookAuthorized(String presentedToken) {
+        String configuredToken = exotelProperties != null ? exotelProperties.getWebhookToken() : null;
+        if (configuredToken == null || configuredToken.isBlank()) {
+            return false; // Fail closed if webhook token is not configured in the application environment
+        }
+        if (presentedToken == null || presentedToken.isBlank()) {
+            return false;
+        }
+        byte[] a = presentedToken.getBytes(StandardCharsets.UTF_8);
+        byte[] b = configuredToken.getBytes(StandardCharsets.UTF_8);
+        return MessageDigest.isEqual(a, b);
     }
 }
 

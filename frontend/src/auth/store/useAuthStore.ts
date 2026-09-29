@@ -217,8 +217,9 @@ export const useAuthStore = create<AuthState>((set) => {
     signup: async (payload: SignupPayload): Promise<AuthResponse> => {
       set({ isLoading: true, error: null });
 
-      const { fullName, mobile, password, role } = payload;
-      if (!fullName?.trim() || !mobile?.trim() || !password?.trim()) {
+      const { fullName, mobile, password, role, villagePincode } = payload;
+      const isFarmerMissingVillage = role === 'farmer' && !villagePincode?.trim();
+      if (!fullName?.trim() || !mobile?.trim() || !password?.trim() || isFarmerMissingVillage) {
         const error = 'fillRequired';
         set({ isLoading: false, error });
         return { success: false, error };
@@ -253,7 +254,12 @@ export const useAuthStore = create<AuthState>((set) => {
       } catch (apiErr: any) {
         const isDemoExplicit = (import.meta as any).env?.VITE_DEMO_MODE === 'true';
         if (!isDemoExplicit) {
-          const error = apiErr?.message || 'Failed to create account';
+          const rawMessage = apiErr?.message || 'Failed to create account';
+          const error =
+            rawMessage.toLowerCase().includes('already registered') ||
+            rawMessage.toLowerCase().includes('already exists')
+              ? 'mobileExists'
+              : rawMessage;
           set({ isLoading: false, error });
           return { success: false, error };
         }

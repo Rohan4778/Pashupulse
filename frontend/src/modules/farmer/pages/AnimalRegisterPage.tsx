@@ -8,48 +8,31 @@ import { AnimalType, CUSTOM_ANIMAL_CATEGORIES } from '../types/farmer.types';
 import { Button } from '../../../components/common/Button';
 import { SmartPhotoUpload } from '../components/SmartPhotoUpload';
 
-// Sample animal photos for instant selection
-const SAMPLE_PHOTOS: Record<AnimalType, string[]> = {
-  cow: [
-    'https://images.unsplash.com/photo-1570042225831-d98fa7577f1e?auto=format&fit=crop&w=600&q=80',
-    'https://images.unsplash.com/photo-1546445317-29f4545e9d53?auto=format&fit=crop&w=600&q=80',
-  ],
-  buffalo: [
-    'https://images.unsplash.com/photo-1596733430284-f7437764b1a9?auto=format&fit=crop&w=600&q=80',
-  ],
-  goat: [
-    'https://images.unsplash.com/photo-1524024973431-2ad916746881?auto=format&fit=crop&w=600&q=80',
-  ],
-  sheep: [
-    'https://images.unsplash.com/photo-1484557052118-f32bd25b45b5?auto=format&fit=crop&w=600&q=80',
-  ],
-  poultry: [
-    'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?auto=format&fit=crop&w=600&q=80',
-  ],
-  other: [
-    'https://images.unsplash.com/photo-1570042225831-d98fa7577f1e?auto=format&fit=crop&w=600&q=80',
-    'https://images.unsplash.com/photo-1553284965-83fd3e82fa5a?auto=format&fit=crop&w=600&q=80',
-    'https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?auto=format&fit=crop&w=600&q=80',
-    'https://images.unsplash.com/photo-1535268647677-300dbf3d78d1?auto=format&fit=crop&w=600&q=80',
-    'https://images.unsplash.com/photo-1516467508483-a7212febe31a?auto=format&fit=crop&w=600&q=80',
-  ],
+// Default animal photos by species and category for backend registration payload
+const DEFAULT_SPECIES_PHOTOS: Record<AnimalType, string> = {
+  cow: 'https://images.unsplash.com/photo-1570042225831-d98fa7577f1e?auto=format&fit=crop&w=600&q=80',
+  buffalo: 'https://images.unsplash.com/photo-1596733430284-f7437764b1a9?auto=format&fit=crop&w=600&q=80',
+  goat: 'https://images.unsplash.com/photo-1524024973431-2ad916746881?auto=format&fit=crop&w=600&q=80',
+  sheep: 'https://images.unsplash.com/photo-1484557052118-f32bd25b45b5?auto=format&fit=crop&w=600&q=80',
+  poultry: 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?auto=format&fit=crop&w=600&q=80',
+  other: 'https://images.unsplash.com/photo-1553284965-83fd3e82fa5a?auto=format&fit=crop&w=600&q=80',
 };
 
-const CATEGORY_PHOTOS: Record<string, string[]> = {
-  Horse: ['https://images.unsplash.com/photo-1553284965-83fd3e82fa5a?auto=format&fit=crop&w=600&q=80'],
-  Donkey: ['https://images.unsplash.com/photo-1582260655029-7ca49fa7e259?auto=format&fit=crop&w=600&q=80'],
-  Camel: ['https://images.unsplash.com/photo-1509099836639-18ba1795216d?auto=format&fit=crop&w=600&q=80'],
-  Dog: ['https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?auto=format&fit=crop&w=600&q=80'],
-  Cat: ['https://images.unsplash.com/photo-1535268647677-300dbf3d78d1?auto=format&fit=crop&w=600&q=80'],
-  Rabbit: ['https://images.unsplash.com/photo-1585110396000-c9ffd4e4b308?auto=format&fit=crop&w=600&q=80'],
-  Duck: ['https://images.unsplash.com/photo-1516467508483-a7212febe31a?auto=format&fit=crop&w=600&q=80'],
-  Turkey: ['https://images.unsplash.com/photo-1587884634289-42b322a36b30?auto=format&fit=crop&w=600&q=80'],
-  Pig: ['https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=600&q=80'],
-  Fish: ['https://images.unsplash.com/photo-1522069169874-c58ec4b76be5?auto=format&fit=crop&w=600&q=80'],
-  'Bee Colony': ['https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=600&q=80'],
-  'Pet Animal': ['https://images.unsplash.com/photo-1583337130417-3346a1be7dee?auto=format&fit=crop&w=600&q=80'],
-  'Wildlife Rescue Animal': ['https://images.unsplash.com/photo-1534567153574-2b12153a87f0?auto=format&fit=crop&w=600&q=80'],
-  Other: ['https://images.unsplash.com/photo-1570042225831-d98fa7577f1e?auto=format&fit=crop&w=600&q=80'],
+const DEFAULT_CATEGORY_PHOTOS: Record<string, string> = {
+  Horse: 'https://images.unsplash.com/photo-1553284965-83fd3e82fa5a?auto=format&fit=crop&w=600&q=80',
+  Donkey: 'https://images.unsplash.com/photo-1582260655029-7ca49fa7e259?auto=format&fit=crop&w=600&q=80',
+  Camel: 'https://images.unsplash.com/photo-1509099836639-18ba1795216d?auto=format&fit=crop&w=600&q=80',
+  Dog: 'https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?auto=format&fit=crop&w=600&q=80',
+  Cat: 'https://images.unsplash.com/photo-1535268647677-300dbf3d78d1?auto=format&fit=crop&w=600&q=80',
+  Rabbit: 'https://images.unsplash.com/photo-1585110396000-c9ffd4e4b308?auto=format&fit=crop&w=600&q=80',
+  Duck: 'https://images.unsplash.com/photo-1516467508483-a7212febe31a?auto=format&fit=crop&w=600&q=80',
+  Turkey: 'https://images.unsplash.com/photo-1587884634289-42b322a36b30?auto=format&fit=crop&w=600&q=80',
+  Pig: 'https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=600&q=80',
+  Fish: 'https://images.unsplash.com/photo-1522069169874-c58ec4b76be5?auto=format&fit=crop&w=600&q=80',
+  'Bee Colony': 'https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=600&q=80',
+  'Pet Animal': 'https://images.unsplash.com/photo-1583337130417-3346a1be7dee?auto=format&fit=crop&w=600&q=80',
+  'Wildlife Rescue Animal': 'https://images.unsplash.com/photo-1534567153574-2b12153a87f0?auto=format&fit=crop&w=600&q=80',
+  Other: 'https://images.unsplash.com/photo-1570042225831-d98fa7577f1e?auto=format&fit=crop&w=600&q=80',
 };
 
 export const AnimalRegisterPage: React.FC = () => {
@@ -68,7 +51,7 @@ export const AnimalRegisterPage: React.FC = () => {
   const [gender, setGender] = useState<'male' | 'female'>('female');
   const [age, setAge] = useState('');
   const [tagId, setTagId] = useState('');
-  const [photoUrl, setPhotoUrl] = useState(SAMPLE_PHOTOS.cow[0]);
+  const [photoUrl, setPhotoUrl] = useState<string>('');
   const [village, setVillage] = useState(user?.villagePincode || 'Shirwal');
   const [ownerName, setOwnerName] = useState(user?.name || 'Ramesh Patil');
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -85,27 +68,16 @@ export const AnimalRegisterPage: React.FC = () => {
 
   const handleTypeChange = (newType: AnimalType) => {
     setType(newType);
-    setPhotoUrl(SAMPLE_PHOTOS[newType][0]);
     setValidationError(null);
     if (newType !== 'other') {
       setAnimalCategory('');
       setCustomAnimalName('');
-      setPhotoUrl(SAMPLE_PHOTOS[newType][0]);
-    } else {
-      if (animalCategory && CATEGORY_PHOTOS[animalCategory]) {
-        setPhotoUrl(CATEGORY_PHOTOS[animalCategory][0]);
-      } else {
-        setPhotoUrl(SAMPLE_PHOTOS.other[0]);
-      }
     }
   };
 
   const handleCategoryChange = (category: string) => {
     setAnimalCategory(category);
     setValidationError(null);
-    if (CATEGORY_PHOTOS[category] && CATEGORY_PHOTOS[category][0]) {
-      setPhotoUrl(CATEGORY_PHOTOS[category][0]);
-    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -125,6 +97,11 @@ export const AnimalRegisterPage: React.FC = () => {
       }
     }
 
+    const defaultPhotoUrl =
+      type === 'other' && animalCategory && DEFAULT_CATEGORY_PHOTOS[animalCategory]
+        ? DEFAULT_CATEGORY_PHOTOS[animalCategory]
+        : DEFAULT_SPECIES_PHOTOS[type] || DEFAULT_SPECIES_PHOTOS.cow;
+
     addAnimal({
       name: name.trim(),
       type,
@@ -139,7 +116,7 @@ export const AnimalRegisterPage: React.FC = () => {
       gender,
       age: age.trim() || '2 Years',
       tagId: tagId.trim() || undefined,
-      photoUrl,
+      photoUrl: photoUrl.trim() || defaultPhotoUrl,
       village: village.trim(),
       ownerName: ownerName.trim(),
       ownerMobile: user?.mobile || '9876543210',
@@ -373,50 +350,12 @@ export const AnimalRegisterPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Photo Selection Preview */}
-          <div className="space-y-2 pt-2 border-t border-gray-100">
-            <label className="block text-xs font-bold text-gray-700">
-              {formTexts.fields.photo}
-            </label>
-            <div className="flex items-center gap-4">
-              <img
-                src={photoUrl}
-                alt="Selected Animal"
-                className="w-20 h-20 rounded-2xl object-cover border-2 border-brand-teal shadow-xs shrink-0"
-              />
-              <div className="space-y-1 text-xs text-gray-500">
-                <p className="font-semibold text-gray-700">{formTexts.fields.photoHint}</p>
-                <div className="flex items-center gap-2 pt-1 flex-wrap">
-                  {(type === 'other' && animalCategory && CATEGORY_PHOTOS[animalCategory]
-                    ? CATEGORY_PHOTOS[animalCategory]
-                    : SAMPLE_PHOTOS[type]
-                  )?.map((p, i) => (
-                    <button
-                      type="button"
-                      key={i}
-                      onClick={() => setPhotoUrl(p)}
-                      className={`w-9 h-9 rounded-xl overflow-hidden border-2 transition-all ${
-                        photoUrl === p ? 'border-brand-deep ring-2 ring-brand-teal' : 'border-gray-200 opacity-60'
-                      }`}
-                    >
-                      <img src={p} alt={`Option ${i}`} className="w-full h-full object-cover" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
           {/* Smart Photo Upload Component */}
           <SmartPhotoUpload
             photoUrl={photoUrl}
             onPhotoChange={setPhotoUrl}
             animalType={type}
             animalCategory={animalCategory}
-            samplePhotos={
-              type === 'other' && animalCategory && CATEGORY_PHOTOS[animalCategory]
-                ? CATEGORY_PHOTOS[animalCategory]
-                : SAMPLE_PHOTOS[type] || SAMPLE_PHOTOS.cow
-            }
             onBreedDetected={(detectedBreed) => {
               if (!breed.trim()) {
                 setBreed(detectedBreed);

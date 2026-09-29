@@ -36,8 +36,19 @@ public class GeminiProperties {
 
     /**
      * Maximum retry attempts on transient network failures before falling back.
+     * Default: 2 (1 initial + 2 retries = 3 total attempts).
      */
-    private int maxRetries = 1;
+    private int maxRetries = 2;
+
+    /**
+     * Initial retry delay in milliseconds for exponential backoff (default: 500ms).
+     */
+    private int retryDelayMs = 500;
+
+    /**
+     * Maximum backoff delay in milliseconds (default: 3000ms = 3s).
+     */
+    private int maxRetryDelayMs = 3000;
 
     /**
      * Master toggle for Gemini AI integration. If false, falls back to deterministic engine.
@@ -45,7 +56,7 @@ public class GeminiProperties {
     private boolean enabled = true;
 
     public GeminiProperties() {
-        // Automatically check environment variable GEMINI_API_KEY if not bound by Spring Boot
+        // Automatically check environment variables if not bound by Spring Boot
         String envKey = System.getenv("GEMINI_API_KEY");
         if (envKey != null && !envKey.trim().isBlank()) {
             this.apiKey = envKey.trim();
@@ -64,6 +75,24 @@ public class GeminiProperties {
         if (envConnectTimeout != null && !envConnectTimeout.trim().isBlank()) {
             try {
                 this.connectTimeoutMs = Integer.parseInt(envConnectTimeout.trim());
+            } catch (NumberFormatException ignored) {}
+        }
+        String envMaxRetries = System.getenv("GEMINI_MAX_RETRIES");
+        if (envMaxRetries != null && !envMaxRetries.trim().isBlank()) {
+            try {
+                this.maxRetries = Integer.parseInt(envMaxRetries.trim());
+            } catch (NumberFormatException ignored) {}
+        }
+        String envRetryDelay = System.getenv("GEMINI_RETRY_DELAY_MS");
+        if (envRetryDelay != null && !envRetryDelay.trim().isBlank()) {
+            try {
+                this.retryDelayMs = Integer.parseInt(envRetryDelay.trim());
+            } catch (NumberFormatException ignored) {}
+        }
+        String envMaxRetryDelay = System.getenv("GEMINI_MAX_RETRY_DELAY_MS");
+        if (envMaxRetryDelay != null && !envMaxRetryDelay.trim().isBlank()) {
+            try {
+                this.maxRetryDelayMs = Integer.parseInt(envMaxRetryDelay.trim());
             } catch (NumberFormatException ignored) {}
         }
     }
@@ -120,6 +149,22 @@ public class GeminiProperties {
 
     public void setMaxRetries(int maxRetries) {
         this.maxRetries = maxRetries;
+    }
+
+    public int getRetryDelayMs() {
+        return retryDelayMs;
+    }
+
+    public void setRetryDelayMs(int retryDelayMs) {
+        this.retryDelayMs = retryDelayMs;
+    }
+
+    public int getMaxRetryDelayMs() {
+        return maxRetryDelayMs;
+    }
+
+    public void setMaxRetryDelayMs(int maxRetryDelayMs) {
+        this.maxRetryDelayMs = maxRetryDelayMs;
     }
 
     public boolean isEnabled() {

@@ -2,11 +2,20 @@ package org.pashupulse.modules.vaccination;
 
 import jakarta.annotation.PostConstruct;
 import org.pashupulse.common.api.ApiResponse;
+import org.pashupulse.common.exception.ResourceNotFoundException;
+import org.pashupulse.common.security.SecurityUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import org.pashupulse.modules.animal.Animal;
+import org.pashupulse.modules.animal.AnimalService;
+
 import java.time.LocalDate;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -15,15 +24,24 @@ import java.util.Map;
 public class VaccinationController {
 
     private final VaccinationRepository vaccinationRepository;
+    private final AnimalService animalService;
 
-    public VaccinationController(VaccinationRepository vaccinationRepository) {
+    @Autowired
+    public VaccinationController(VaccinationRepository vaccinationRepository,
+                                 AnimalService animalService) {
         this.vaccinationRepository = vaccinationRepository;
+        this.animalService = animalService;
     }
 
-    @PostConstruct
+    public VaccinationController(VaccinationRepository vaccinationRepository) {
+        this(vaccinationRepository, null);
+    }
+
+    // DEMO SEED DISABLED — do not auto-seed vaccinations on startup
+    // @PostConstruct
     @Transactional
     public void seedInitialVaccinations() {
-        if (vaccinationRepository.count() == 0) {
+        if (false) { // disabled — was: vaccinationRepository.count() == 0
             VaccinationRecord v1 = new VaccinationRecord();
             v1.setId("vac_1");
             v1.setAnimalId("anm_1");
@@ -73,22 +91,71 @@ public class VaccinationController {
     public ResponseEntity<ApiResponse<List<VaccinationRecord>>> getVaccinations(
             @RequestParam(required = false) String animalId,
             @RequestParam(required = false) String status) {
+
+        if (SecurityUtils.isFarmer()) {
+            if (animalService == null) {
+                return ResponseEntity.ok(ApiResponse.success(Collections.emptyList()));
+            }
+
+            // 1. If animalId is specified, verify ownership first
+            if (animalId != null && !animalId.isBlank()) {
+                try {
+                    animalService.getAnimalById(animalId.trim());
+                } catch (ResourceNotFoundException e) {
+                    throw new AccessDeniedException("You do not have permission to access vaccination records for this animal.");
+                }
+
+                List<VaccinationRecord> records = (status != null && !status.isBlank())
+                        ? vaccinationRepository.findByAnimalIdAndStatus(animalId.trim(), status.trim())
+                        : vaccinationRepository.findByAnimalId(animalId.trim());
+                return ResponseEntity.ok(ApiResponse.success(records));
+            }
+
+            // 2. No animalId specified: return only records for authenticated farmer's owned animals
+            List<Animal> ownedAnimals = animalService.getAllAnimals();
+            if (ownedAnimals == null || ownedAnimals.isEmpty()) {
+                return ResponseEntity.ok(ApiResponse.success(Collections.emptyList()));
+            }
+
+            List<String> ownedAnimalIds = ownedAnimals.stream()
+                    .map(Animal::getId)
+                    .filter(id -> id != null && !id.isBlank())
+                    .toList();
+
+            if (ownedAnimalIds.isEmpty()) {
+                return ResponseEntity.ok(ApiResponse.success(Collections.emptyList()));
+            }
+
+            List<VaccinationRecord> records = (status != null && !status.isBlank())
+                    ? vaccinationRepository.findByAnimalIdInAndStatus(ownedAnimalIds, status.trim())
+                    : vaccinationRepository.findByAnimalIdIn(ownedAnimalIds);
+            return ResponseEntity.ok(ApiResponse.success(records));
+        }
+
+        // VET / PARAVET / OFFICER / ADMIN retain full operational query access
         List<VaccinationRecord> list;
-        if (animalId != null) {
-            list = vaccinationRepository.findByAnimalId(animalId);
-        } else if (status != null) {
-            list = vaccinationRepository.findByStatus(status);
+        if (animalId != null && !animalId.isBlank() && status != null && !status.isBlank()) {
+            list = vaccinationRepository.findByAnimalIdAndStatus(animalId.trim(), status.trim());
+        } else if (animalId != null && !animalId.isBlank()) {
+            list = vaccinationRepository.findByAnimalId(animalId.trim());
+        } else if (status != null && !status.isBlank()) {
+            list = vaccinationRepository.findByStatus(status.trim());
         } else {
             list = vaccinationRepository.findAll();
         }
         return ResponseEntity.ok(ApiResponse.success(list));
     }
 
+    @PreAuthorize("hasAnyRole('VET', 'PARAVET', 'OFFICER', 'ADMIN')")
     @PatchMapping("/{id}/complete")
     public ResponseEntity<ApiResponse<VaccinationRecord>> markComplete(
             @PathVariable String id,
             @RequestBody(required = false) Map<String, String> payload) {
-        VaccinationRecord record = vaccinationRepository.findById(id).orElseThrow();
+        if (SecurityUtils.isFarmer()) {
+            throw new AccessDeniedException("Farmers are not authorized to complete vaccination records.");
+        }
+        VaccinationRecord record = vaccinationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Vaccination record not found with id: " + id));
         record.setStatus("completed");
         record.setCompletedDate(LocalDate.now());
         if (payload != null && payload.containsKey("batchNumber")) {

@@ -1,8 +1,11 @@
 package org.pashupulse.modules.animal;
 
 import jakarta.annotation.PostConstruct;
+import org.pashupulse.common.exception.BadRequestException;
 import org.pashupulse.common.exception.ResourceNotFoundException;
 import org.pashupulse.common.security.SecurityUtils;
+import org.pashupulse.modules.ai.gemini.GeminiAiProvider;
+import org.pashupulse.modules.animal.dto.AnimalImageAnalysisResponse;
 import org.pashupulse.modules.farm.Farm;
 import org.pashupulse.modules.farm.FarmRepository;
 import org.pashupulse.modules.user.User;
@@ -10,7 +13,9 @@ import org.pashupulse.modules.user.UserRepository;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -23,21 +28,48 @@ public class AnimalService {
     private final PassportTimelineRepository timelineRepository;
     private final UserRepository userRepository;
     private final FarmRepository farmRepository;
+    private final GeminiAiProvider geminiAiProvider;
 
     public AnimalService(AnimalRepository animalRepository,
                          PassportTimelineRepository timelineRepository,
                          UserRepository userRepository,
-                         FarmRepository farmRepository) {
+                         FarmRepository farmRepository,
+                         GeminiAiProvider geminiAiProvider) {
         this.animalRepository = animalRepository;
         this.timelineRepository = timelineRepository;
         this.userRepository = userRepository;
         this.farmRepository = farmRepository;
+        this.geminiAiProvider = geminiAiProvider;
     }
 
-    @PostConstruct
+    public AnimalImageAnalysisResponse analyzeAnimalImage(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BadRequestException("Image file cannot be empty");
+        }
+        long maxSizeBytes = 5 * 1024 * 1024; // 5 MB
+        if (file.getSize() > maxSizeBytes) {
+            throw new BadRequestException("Image size exceeds maximum allowed limit of 5MB");
+        }
+        String contentType = file.getContentType();
+        if (contentType == null || (!contentType.equalsIgnoreCase("image/jpeg")
+                && !contentType.equalsIgnoreCase("image/jpg")
+                && !contentType.equalsIgnoreCase("image/png")
+                && !contentType.equalsIgnoreCase("image/webp"))) {
+            throw new BadRequestException("Unsupported image format: " + contentType + ". Allowed formats are JPEG, PNG, and WebP.");
+        }
+        try {
+            byte[] bytes = file.getBytes();
+            return geminiAiProvider.analyzeAnimalImage(bytes, contentType.toLowerCase());
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to read image file: " + e.getMessage(), e);
+        }
+    }
+
+    // DEMO SEED DISABLED — do not auto-seed animals on startup
+    // @PostConstruct
     @Transactional
     public void seedInitialAnimals() {
-        if (animalRepository.count() == 0) {
+        if (false) { // disabled — was: animalRepository.count() == 0
             UUID defaultFarmerId = userRepository.findByMobile("9876543210").map(User::getId).orElse(null);
             UUID defaultFarmId = defaultFarmerId != null ? farmRepository.findFirstByFarmerId(defaultFarmerId).map(Farm::getId).orElse(null) : null;
 

@@ -70,6 +70,30 @@ public class DiseaseReport {
     @Column(name = "assessment_source", length = 32)
     private String assessmentSource;
 
+    @Column(name = "overall_assessment", columnDefinition = "TEXT")
+    private String overallAssessment;
+
+    @Column(name = "confidence", length = 30)
+    private String confidence;
+
+    @Column(name = "possible_conditions_json", columnDefinition = "TEXT")
+    private String possibleConditionsJson;
+
+    @Column(name = "recommended_checks_json", columnDefinition = "TEXT")
+    private String recommendedChecksJson;
+
+    @Column(name = "biosecurity_actions_json", columnDefinition = "TEXT")
+    private String biosecurityActionsJson;
+
+    @Column(name = "risk_score")
+    private Integer riskScore;
+
+    @Column(name = "priority", length = 20)
+    private String priority;
+
+    @Column(name = "ai_latency_ms")
+    private Long aiLatencyMs;
+
     public DiseaseReport() {}
 
     public String getAiProvider() { return aiProvider; }
@@ -134,5 +158,29 @@ public class DiseaseReport {
 
     public String getClientReportId() { return clientReportId; }
     public void setClientReportId(String clientReportId) { this.clientReportId = clientReportId; }
+
+    public String getOverallAssessment() { return overallAssessment; }
+    public void setOverallAssessment(String overallAssessment) { this.overallAssessment = overallAssessment; }
+
+    public String getConfidence() { return confidence; }
+    public void setConfidence(String confidence) { this.confidence = confidence; }
+
+    public String getPossibleConditionsJson() { return possibleConditionsJson; }
+    public void setPossibleConditionsJson(String possibleConditionsJson) { this.possibleConditionsJson = possibleConditionsJson; }
+
+    public String getRecommendedChecksJson() { return recommendedChecksJson; }
+    public void setRecommendedChecksJson(String recommendedChecksJson) { this.recommendedChecksJson = recommendedChecksJson; }
+
+    public String getBiosecurityActionsJson() { return biosecurityActionsJson; }
+    public void setBiosecurityActionsJson(String biosecurityActionsJson) { this.biosecurityActionsJson = biosecurityActionsJson; }
+
+    public Integer getRiskScore() { return riskScore; }
+    public void setRiskScore(Integer riskScore) { this.riskScore = riskScore; }
+
+    public String getPriority() { return priority; }
+    public void setPriority(String priority) { this.priority = priority; }
+
+    public Long getAiLatencyMs() { return aiLatencyMs; }
+    public void setAiLatencyMs(Long aiLatencyMs) { this.aiLatencyMs = aiLatencyMs; }
 }
 

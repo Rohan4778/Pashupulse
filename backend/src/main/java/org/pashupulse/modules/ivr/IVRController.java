@@ -3,10 +3,12 @@ package org.pashupulse.modules.ivr;
 import jakarta.validation.Valid;
 import org.pashupulse.common.api.ApiResponse;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/ivr")
+@PreAuthorize("hasAnyRole('OFFICER', 'ADMIN')")
 public class IVRController {
 
     private final IVRGatewayService ivrGatewayService;
@@ -35,6 +37,7 @@ public class IVRController {
         return ResponseEntity.ok(ApiResponse.success("IVR session ended successfully", "CALL_TERMINATED"));
     }
 
+    @PreAuthorize("hasAnyRole('OFFICER', 'ADMIN')")
     @GetMapping("/session/{sessionId}")
     public ResponseEntity<ApiResponse<IVRSessionResponseDto>> getSession(@PathVariable String sessionId) {
         IVRSessionResponseDto response = ivrGatewayService.getSessionDto(sessionId);

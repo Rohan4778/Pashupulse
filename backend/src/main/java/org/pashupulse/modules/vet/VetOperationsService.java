@@ -38,9 +38,12 @@ public class VetOperationsService {
 
     @Transactional
     public ClinicalExamination recordClinicalExamination(ClinicalExamination exam) {
-        if (exam.getId() == null || exam.getId().isBlank()) {
-            exam.setId("EXM-" + (100 + new Random().nextInt(900)));
-        }
+        // Security Hardening (Step 14.3 / HIGH-02): Ignore client-supplied ID and generate server-side ID
+        String newExamId;
+        do {
+            newExamId = "EXM-" + (100 + new Random().nextInt(900));
+        } while (examRepository.existsById(newExamId));
+        exam.setId(newExamId);
         if (exam.getDate() == null) {
             exam.setDate(LocalDate.now());
         }
@@ -114,9 +117,12 @@ public class VetOperationsService {
 
     @Transactional
     public Treatment recordTreatment(Treatment treatment) {
-        if (treatment.getId() == null || treatment.getId().isBlank()) {
-            treatment.setId("TX-" + (200 + new Random().nextInt(800)));
-        }
+        // Security Hardening (Step 14.3 / HIGH-02): Ignore client-supplied ID and generate server-side ID
+        String newTreatmentId;
+        do {
+            newTreatmentId = "TX-" + (200 + new Random().nextInt(800));
+        } while (treatmentRepository.existsById(newTreatmentId));
+        treatment.setId(newTreatmentId);
         if (treatment.getDate() == null) {
             treatment.setDate(LocalDate.now());
         }
@@ -161,9 +167,14 @@ public class VetOperationsService {
 
     @Transactional
     public LabSample recordLabSample(LabSample sample) {
-        if (sample.getId() == null || sample.getId().isBlank()) {
-            sample.setId("SMP-" + String.format("%04d", labSampleRepository.count() + 1));
+        // Security Hardening (Step 14.3 / HIGH-02): Ignore client-supplied ID and generate server-side ID
+        long nextNum = labSampleRepository.count() + 1;
+        String newSampleId = "SMP-" + String.format("%04d", nextNum);
+        while (labSampleRepository.existsById(newSampleId)) {
+            nextNum++;
+            newSampleId = "SMP-" + String.format("%04d", nextNum);
         }
+        sample.setId(newSampleId);
         if (sample.getCollectionDate() == null || sample.getCollectionDate().isBlank()) {
             sample.setCollectionDate(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
         }

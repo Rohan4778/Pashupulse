@@ -428,29 +428,32 @@ const loadInitialData = (): VetStoreData => {
     const raw = localStorage.getItem(VET_STORE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.cases) && parsed.cases.length > 0) {
-        return parsed;
+      if (parsed && typeof parsed === 'object') {
+        return {
+          cases: Array.isArray(parsed.cases) ? parsed.cases : [],
+          examinations: Array.isArray(parsed.examinations) ? parsed.examinations : [],
+          treatments: Array.isArray(parsed.treatments) ? parsed.treatments : [],
+          samples: Array.isArray(parsed.samples) ? parsed.samples : [],
+          vaccinations: Array.isArray(parsed.vaccinations) ? parsed.vaccinations : [],
+          routeStops: Array.isArray(parsed.routeStops) ? parsed.routeStops : [],
+          escalations: Array.isArray(parsed.escalations) ? parsed.escalations : [],
+        };
       }
     }
   } catch (err) {
     console.error('Error loading vet store data:', err);
   }
 
-  const defaultData: VetStoreData = {
-    cases: INITIAL_CASES,
-    examinations: INITIAL_EXAMINATIONS,
-    treatments: INITIAL_TREATMENTS,
-    samples: INITIAL_SAMPLES,
-    vaccinations: INITIAL_VACCINATIONS,
-    routeStops: INITIAL_ROUTE_STOPS,
-    escalations: INITIAL_ESCALATIONS,
+  // No demo fallback — start with empty state
+  return {
+    cases: [],
+    examinations: [],
+    treatments: [],
+    samples: [],
+    vaccinations: [],
+    routeStops: [],
+    escalations: [],
   };
-
-  try {
-    localStorage.setItem(VET_STORE_KEY, JSON.stringify(defaultData));
-  } catch {}
-
-  return defaultData;
 };
 
 interface VetState extends VetStoreData {
@@ -500,7 +503,10 @@ export const useVetStore = create<VetState>((set, get) => {
         let cases = get().cases;
         try {
           const caseRes = await caseApi.getCases();
-          if (caseRes.success && Array.isArray(caseRes.data) && caseRes.data.length > 0) {
+          if (caseRes.success && Array.isArray(caseRes.data)) {
+            if (caseRes.data.length === 0) {
+              cases = [];
+            } else {
             cases = caseRes.data.map((c: any) => {
               const rawSymptoms = Array.isArray(c.symptoms)
                 ? c.symptoms
@@ -564,7 +570,7 @@ export const useVetStore = create<VetState>((set, get) => {
                 reportDate: c.reportDate || new Date().toISOString().split('T')[0],
                 status: (c.status as any) || 'pending',
                 priority: (c.priority as any) || 'routine',
-                assignedDoctor: c.assignedDoctor || 'Dr. Sunita Deshmukh',
+                assignedDoctor: c.assignedDoctor || '',
                 clinicalNotes: c.clinicalNotes || undefined,
                 aiSuggestion,
                 assessmentSource: c.assessmentSource,
@@ -572,6 +578,7 @@ export const useVetStore = create<VetState>((set, get) => {
                 aiModel: c.aiModel,
               };
             });
+            } // end else (data.length > 0)
           }
         } catch (cErr) {
           const isDemoExplicit = (import.meta as any).env?.VITE_DEMO_MODE === 'true';

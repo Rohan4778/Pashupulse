@@ -11,6 +11,7 @@ import org.pashupulse.modules.risk.weather.WeatherData;
 import org.pashupulse.modules.risk.weather.WeatherProvider;
 import org.pashupulse.modules.vaccination.VaccinationRecord;
 import org.pashupulse.modules.vaccination.VaccinationRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -30,11 +31,49 @@ public class AiRiskIntelligenceService {
     private final RiskPredictionModel predictionModel;
     private final AiRiskPredictionRepository predictionRepository;
     private final OfficerAnalyticsService officerAnalyticsService;
+    private final GeospatialRiskCalculator geospatialRiskCalculator;
 
     // Configurable weights for tripartite hybrid risk formula (Default: 0.40 Rule + 0.40 ML + 0.20 Weather)
     private final double ruleWeight;
     private final double mlWeight;
     private final double weatherWeight;
+
+    // Configurable spatial clustering parameters (separate from illustrative planning perimeters)
+    private final double clusterRadiusKm;
+    private final int lookbackDays;
+    private final int minimumCases;
+
+    @Autowired
+    public AiRiskIntelligenceService(
+            SurveillanceCaseRepository caseRepository,
+            VaccinationRepository vaccinationRepository,
+            FarmRepository farmRepository,
+            WeatherProvider weatherProvider,
+            RiskPredictionModel predictionModel,
+            AiRiskPredictionRepository predictionRepository,
+            OfficerAnalyticsService officerAnalyticsService,
+            GeospatialRiskCalculator geospatialRiskCalculator,
+            @Value("${pashupulse.risk.hybrid.rule-weight:0.40}") double ruleWeight,
+            @Value("${pashupulse.risk.hybrid.ml-weight:0.40}") double mlWeight,
+            @Value("${pashupulse.risk.hybrid.weather-weight:0.20}") double weatherWeight,
+            @Value("${pashupulse.risk.spatial.cluster-radius-km:5.0}") double clusterRadiusKm,
+            @Value("${pashupulse.risk.spatial.lookback-days:7}") int lookbackDays,
+            @Value("${pashupulse.risk.spatial.minimum-cases:2}") int minimumCases) {
+        this.caseRepository = caseRepository;
+        this.vaccinationRepository = vaccinationRepository;
+        this.farmRepository = farmRepository;
+        this.weatherProvider = weatherProvider;
+        this.predictionModel = predictionModel;
+        this.predictionRepository = predictionRepository;
+        this.officerAnalyticsService = officerAnalyticsService;
+        this.geospatialRiskCalculator = geospatialRiskCalculator;
+        this.ruleWeight = ruleWeight;
+        this.mlWeight = mlWeight;
+        this.weatherWeight = weatherWeight;
+        this.clusterRadiusKm = clusterRadiusKm;
+        this.lookbackDays = lookbackDays;
+        this.minimumCases = minimumCases;
+    }
 
     public AiRiskIntelligenceService(
             SurveillanceCaseRepository caseRepository,
@@ -44,19 +83,13 @@ public class AiRiskIntelligenceService {
             RiskPredictionModel predictionModel,
             AiRiskPredictionRepository predictionRepository,
             OfficerAnalyticsService officerAnalyticsService,
-            @Value("${pashupulse.risk.hybrid.rule-weight:0.40}") double ruleWeight,
-            @Value("${pashupulse.risk.hybrid.ml-weight:0.40}") double mlWeight,
-            @Value("${pashupulse.risk.hybrid.weather-weight:0.20}") double weatherWeight) {
-        this.caseRepository = caseRepository;
-        this.vaccinationRepository = vaccinationRepository;
-        this.farmRepository = farmRepository;
-        this.weatherProvider = weatherProvider;
-        this.predictionModel = predictionModel;
-        this.predictionRepository = predictionRepository;
-        this.officerAnalyticsService = officerAnalyticsService;
-        this.ruleWeight = ruleWeight;
-        this.mlWeight = mlWeight;
-        this.weatherWeight = weatherWeight;
+            double ruleWeight,
+            double mlWeight,
+            double weatherWeight) {
+        this(caseRepository, vaccinationRepository, farmRepository, weatherProvider,
+                predictionModel, predictionRepository, officerAnalyticsService,
+                new GeospatialRiskCalculator(), ruleWeight, mlWeight, weatherWeight,
+                5.0, 7, 2);
     }
 
     public List<AiRiskPredictionDto> getAllPredictions() {
@@ -124,18 +157,20 @@ public class AiRiskIntelligenceService {
 
         final LocalDate effectiveCutoff = cutoffDate != null ? cutoffDate : LocalDate.now();
 
-        // Data Leakage Safeguard: Only select cases reported on or before effectiveCutoff
+        // Data Leakage Safeguard & Event Deduplication:
+        // 1. Deduplicate cases deterministically across potential duplicate workflow records
+        // 2. Select only cases reported on or before effectiveCutoff
         List<SurveillanceCase> allCases = caseRepository.findAll();
-        List<SurveillanceCase> districtCases = allCases.stream()
+        List<SurveillanceCase> deduplicatedCases = geospatialRiskCalculator.deduplicateCases(allCases);
+
+        List<SurveillanceCase> districtCases = deduplicatedCases.stream()
                 .filter(c -> c.getDistrict() != null && c.getDistrict().equalsIgnoreCase(district))
                 .filter(c -> c.getReportDate() != null && !c.getReportDate().isAfter(effectiveCutoff))
                 .toList();
 
-        // 1. Feature: Recent case count in the 7 days prior to cutoff [cutoff - 7d, cutoff]
-        LocalDate sevenDaysAgo = effectiveCutoff.minusDays(7);
-        int caseCount7d = (int) districtCases.stream()
-                .filter(c -> !c.getReportDate().isBefore(sevenDaysAgo) && !c.getReportDate().isAfter(effectiveCutoff))
-                .count();
+        // 1. Feature: Recent case count in the configured lookback window prior to cutoff [cutoff - lookbackDays, cutoff]
+        List<SurveillanceCase> recentCases = geospatialRiskCalculator.filterRecentCases(districtCases, effectiveCutoff, lookbackDays);
+        int caseCount7d = recentCases.size();
 
         // 2. Feature: Critical / Urgent Ratio (computed strictly from past/present cases)
         double criticalUrgentRatio = 0.0;
@@ -179,18 +214,17 @@ public class AiRiskIntelligenceService {
             vaccinationVulnerability = Math.max(0.0, 1.0 - coverage);
         }
 
-        // 6. Feature: Micro-Spatial Clustering Index
-        double spatialClustering = 0.1;
-        if (districtCases.size() >= 2) {
-            spatialClustering = 0.85; // Multiple co-located cases in surveillance radius
-        }
+        // 6. Feature: Micro-Spatial Clustering Index via Haversine Geodesic Analysis
+        GeospatialRiskCalculator.SpatialClusterAnalysisResult spatialResult =
+                geospatialRiskCalculator.analyzeSpatialClustering(recentCases, clusterRadiusKm, minimumCases);
+        double spatialClustering = spatialResult.getClusterDensity();
 
         // 7. Feature: Agro-Climatic Vector Stress
         WeatherData weather = weatherProvider.getCurrentWeather(district, lat, lon);
         int weatherScore = weather.getVectorProliferationIndex();
         double vectorStress = (double) weatherScore / 100.0;
 
-        // Run Pure-Java Logistic Regression Model
+        // Run Pure-Java Logistic Regression Model with Spatial Evidence
         RiskPredictionModel.ModelInferenceResult mlResult = predictionModel.predict(
                 caseCount7d,
                 criticalUrgentRatio,
@@ -198,7 +232,9 @@ public class AiRiskIntelligenceService {
                 biosecurityDeficit,
                 vaccinationVulnerability,
                 spatialClustering,
-                vectorStress
+                vectorStress,
+                spatialResult.getSpatialSummary(),
+                spatialResult.getSpatialExplanation()
         );
 
         int mlScore = mlResult.mlRiskScore;

@@ -72,7 +72,16 @@ export const AppRoutes: React.FC = () => {
           <Route path="/farmer/vaccination" element={<VaccinationPage />} />
           <Route path="/farmer/advisories" element={<AdvisoriesPage />} />
           <Route path="/farmer/biosecurity-assessment" element={<BiosecurityAssessmentPage />} />
-          <Route path="/farmer/ivr-simulator" element={<IvrSimulatorPage />} />
+          <Route
+            path="/farmer/ivr-simulator"
+            element={
+              <Navigate
+                to="/unauthorized"
+                state={{ requiredRoles: ['officer'], currentRole: 'farmer' }}
+                replace
+              />
+            }
+          />
           <Route path="/farmer/profile" element={<FarmerProfilePage />} />
         </Route>
       </Route>
@@ -113,6 +122,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="/officer/resources" element={<ResourceAllocationPage />} />
           <Route path="/officer/one-health" element={<OneHealthPage />} />
           <Route path="/officer/audit" element={<AuditCompliancePage />} />
+          <Route path="/officer/ivr-simulator" element={<IvrSimulatorPage />} />
           <Route path="/officer/profile" element={<OfficerProfilePage />} />
         </Route>
       </Route>
@@ -124,7 +134,14 @@ export const AppRoutes: React.FC = () => {
         <Route path="/how-it-works" element={<HowItWorks />} />
         <Route path="/features" element={<Features />} />
         <Route path="/about" element={<About />} />
-        <Route path="/ivr-simulator" element={<IvrSimulatorPage />} />
+        <Route
+          path="/ivr-simulator"
+          element={
+            <RoleGuard allowedRoles={['officer']}>
+              <Navigate to="/officer/ivr-simulator" replace />
+            </RoleGuard>
+          }
+        />
 
         {/* Authentication Pages */}
         <Route path="/login" element={<LoginPage />} />

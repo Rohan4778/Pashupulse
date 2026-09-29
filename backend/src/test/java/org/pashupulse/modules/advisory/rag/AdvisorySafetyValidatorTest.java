@@ -75,5 +75,67 @@ class AdvisorySafetyValidatorTest {
         assertFalse(sanitized.getSummary().contains("80% mortality"));
         assertEquals(AdvisorySafetyValidator.MANDATORY_DISCLAIMER_VET, sanitized.getDisclaimer());
     }
+
+    @Test
+    @DisplayName("Should contain exactly 25 restricted prescription drugs in deny-list")
+    void testPrescriptionDrugsDenyListContainsAll25Entries() {
+        List<String> drugs = validator.getPrescriptionDrugs();
+        assertNotNull(drugs);
+        assertEquals(25, drugs.size(), "PRESCRIPTION_DRUGS must contain exactly 25 entries (12 baseline + 13 expanded)");
+
+        List<String> requiredNewDrugs = List.of(
+                "meloxicam", "flunixin meglumine", "flunixin", "ketoprofen",
+                "furacin", "chloramphenicol", "albendazole", "levamisole",
+                "trimethoprim", "colistin", "prednisolone", "diminazene",
+                "buparvaquone"
+        );
+
+        for (String drug : requiredNewDrugs) {
+            assertTrue(drugs.contains(drug), "Deny-list must contain newly added drug: " + drug);
+        }
+    }
+
+    @Test
+    @DisplayName("Should detect and sanitize all 13 newly added high-risk veterinary medications")
+    void testDetectAndSanitizeExpandedVeterinaryMedications() {
+        List<String> newDrugs = List.of(
+                "meloxicam", "flunixin meglumine", "flunixin", "ketoprofen",
+                "furacin", "chloramphenicol", "albendazole", "levamisole",
+                "trimethoprim", "colistin", "prednisolone", "diminazene",
+                "buparvaquone"
+        );
+
+        for (String drug : newDrugs) {
+            String sample = "Recommended therapy: administer " + drug + " to affected cattle immediately.";
+            assertTrue(validator.containsProhibitedClaims(sample), "containsProhibitedClaims must detect: " + drug);
+
+            GeneratedAdvisoryDto dto = new GeneratedAdvisoryDto();
+            dto.setRole("FARMER");
+            dto.setTitle("Care Advice");
+            dto.setSummary("Treatment involves " + drug + ".");
+            dto.setContent("Inject " + drug + " once daily.");
+
+            GeneratedAdvisoryDto sanitized = validator.validateAndSanitize(dto);
+            assertFalse(sanitized.getSummary().contains(drug), "Sanitized summary must not contain: " + drug);
+            assertFalse(sanitized.getContent().contains(drug), "Sanitized content must not contain: " + drug);
+            assertTrue(sanitized.getSummary().contains("[Medication restricted - Consult Veterinarian]"));
+        }
+    }
+
+    @Test
+    @DisplayName("Compound drug name flunixin meglumine should be cleanly replaced without orphan tokens")
+    void testCompoundDrugNameReplacement() {
+        GeneratedAdvisoryDto dto = new GeneratedAdvisoryDto();
+        dto.setRole("VET");
+        dto.setTitle("Anti-inflammatory protocol");
+        dto.setSummary("Administer flunixin meglumine for endotoxemia.");
+        dto.setContent("Use flunixin meglumine IV.");
+
+        GeneratedAdvisoryDto sanitized = validator.validateAndSanitize(dto);
+        assertFalse(sanitized.getSummary().toLowerCase().contains("flunixin"));
+        assertFalse(sanitized.getSummary().toLowerCase().contains("meglumine"));
+        assertFalse(sanitized.getContent().toLowerCase().contains("flunixin"));
+        assertFalse(sanitized.getContent().toLowerCase().contains("meglumine"));
+    }
 }
 

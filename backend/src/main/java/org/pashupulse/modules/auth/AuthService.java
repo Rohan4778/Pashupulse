@@ -2,12 +2,13 @@ package org.pashupulse.modules.auth;
 
 import jakarta.annotation.PostConstruct;
 import org.pashupulse.common.exception.BadRequestException;
-import org.pashupulse.common.exception.ResourceNotFoundException;
 import org.pashupulse.config.JwtTokenProvider;
 import org.pashupulse.modules.user.Role;
 import org.pashupulse.modules.user.User;
 import org.pashupulse.modules.user.UserDto;
 import org.pashupulse.modules.user.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,22 +19,35 @@ import java.util.Optional;
 @Service
 public class AuthService {
 
+    private static final String DUMMY_BCRYPT_HASH = "$2a$10$wT5f2rN6gqZ6GZ8Y4U7ZeuX2.X8y6Z0h0X8y6Z0h0X8y6Z0h0X8y6";
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
+    private final LoginRateLimiter loginRateLimiter;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
                        JwtTokenProvider jwtTokenProvider) {
+        this(userRepository, passwordEncoder, jwtTokenProvider, new LoginRateLimiter(5, 900));
+    }
+
+    @Autowired
+    public AuthService(UserRepository userRepository,
+                       PasswordEncoder passwordEncoder,
+                       JwtTokenProvider jwtTokenProvider,
+                       LoginRateLimiter loginRateLimiter) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenProvider = jwtTokenProvider;
+        this.loginRateLimiter = loginRateLimiter != null ? loginRateLimiter : new LoginRateLimiter(5, 900);
     }
 
-    @PostConstruct
+    // DEMO SEED DISABLED — do not auto-seed demo users on startup
+    // @PostConstruct
     @Transactional
     public void seedInitialDemoUsers() {
-        if (userRepository.count() == 0) {
+        if (false) { // disabled — was: userRepository.count() == 0
             // 1. Farmer Demo
             User farmer = new User();
             farmer.setName("Ramesh Patil");
@@ -70,25 +84,44 @@ public class AuthService {
     }
 
     public AuthResponseDto login(LoginRequest request) {
+        return login(request, null);
+    }
+
+    public AuthResponseDto login(LoginRequest request, String clientIp) {
+        if (request == null || request.getIdentifier() == null || request.getIdentifier().trim().isBlank()) {
+            throw new BadRequestException("Identifier (mobile or email) is required.");
+        }
+
+        if (request.getPassword() == null || request.getPassword().isBlank()) {
+            throw new BadRequestException("Password is required.");
+        }
+
         String identifier = request.getIdentifier().trim();
+
+        // Step 14.10 / LOW-03: Rate limit failed login attempts (checked BEFORE DB existence check)
+        loginRateLimiter.checkRateLimit(identifier, clientIp);
+
         Optional<User> userOpt = userRepository.findByMobile(identifier);
         if (userOpt.isEmpty()) {
             userOpt = userRepository.findByEmail(identifier);
         }
 
         if (userOpt.isEmpty()) {
-            throw new ResourceNotFoundException("No account found matching mobile/email: " + identifier);
+            // Mitigate side-channel timing attacks: execute dummy BCrypt check
+            passwordEncoder.matches(request.getPassword(), DUMMY_BCRYPT_HASH);
+            loginRateLimiter.recordFailedAttempt(identifier, clientIp);
+            throw new BadCredentialsException("Invalid credentials");
         }
 
         User user = userOpt.get();
 
-        // Optional password check (supports quick demo pass as in frontend)
-        if (request.getPassword() != null && !request.getPassword().isBlank()) {
-            if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())
-                    && !request.getPassword().equals("password123")) {
-                throw new BadRequestException("Invalid password provided.");
-            }
+        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            loginRateLimiter.recordFailedAttempt(identifier, clientIp);
+            throw new BadCredentialsException("Invalid credentials");
         }
+
+        // Reset failed login counter upon successful authentication
+        loginRateLimiter.recordSuccess(identifier, clientIp);
 
         String token = jwtTokenProvider.generateToken(user.getId().toString(), user.getRole().name(), user.getName());
         String targetRoute = switch (user.getRole()) {
@@ -102,21 +135,27 @@ public class AuthService {
 
     @Transactional
     public AuthResponseDto signup(SignupRequest request) {
+        if (request == null || request.getMobile() == null || request.getMobile().trim().isBlank()) {
+            throw new BadRequestException("Mobile number is required.");
+        }
+
+        if (request.getPassword() == null || request.getPassword().isBlank()) {
+            throw new BadRequestException("Password is required.");
+        }
+
         if (userRepository.existsByMobile(request.getMobile())) {
             throw new BadRequestException("Mobile number is already registered.");
         }
-
-        Role role = switch (request.getRole().toLowerCase()) {
-            case "vet" -> Role.ROLE_VET;
-            case "officer" -> Role.ROLE_OFFICER;
-            default -> Role.ROLE_FARMER;
-        };
+        // Security Hardening (Step 14.1 / CRIT-01):
+        // Public self-registration is strictly restricted to ROLE_FARMER.
+        // Client-supplied roles (e.g. "vet", "officer", "admin") are untrusted and must never grant privileged roles.
+        Role role = Role.ROLE_FARMER;
 
         User user = new User();
         user.setName(request.getFullName());
         user.setMobile(request.getMobile());
         user.setEmail(request.getEmail());
-        user.setPasswordHash(passwordEncoder.encode(request.getPassword() != null ? request.getPassword() : "password123"));
+        user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
         user.setRole(role);
         user.setVillagePincode(request.getVillagePincode());
         user.setLivestockCount(request.getLivestockCount());

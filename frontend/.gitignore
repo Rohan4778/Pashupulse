@@ -36,3 +36,12 @@ dist-ssr/
 
 # Temporary files
 changes.txt
+
+# Android / Capacitor build artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.apk
+*.aab

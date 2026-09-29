@@ -10,7 +10,11 @@ import org.pashupulse.modules.ivr.IVRInputRequest;
 import org.pashupulse.modules.ivr.IVRSessionResponseDto;
 import org.pashupulse.modules.ivr.IVRSessionStartRequest;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -522,5 +526,192 @@ public class ExotelIVRServiceTest {
         assertEquals("91****5678", exotelIVRService.maskPhone("9123455678"));
         assertEquals("****", exotelIVRService.maskPhone("123"));
         assertEquals("****", exotelIVRService.maskPhone(null));
+    }
+
+    // ==========================================
+    // STEP 13: SESSION TTL & FRESHNESS TESTS
+    // ==========================================
+
+    static class MutableClock extends Clock {
+        private Instant currentInstant;
+        private final ZoneId zone = ZoneOffset.UTC;
+
+        MutableClock(Instant startInstant) {
+            this.currentInstant = startInstant;
+        }
+
+        public void advance(Duration duration) {
+            this.currentInstant = this.currentInstant.plus(duration);
+        }
+
+        @Override
+        public ZoneId getZone() { return zone; }
+
+        @Override
+        public Clock withZone(ZoneId zone) { return this; }
+
+        @Override
+        public Instant instant() { return currentInstant; }
+    }
+
+    @Test
+    void testFreshSession_Under15Minutes_Succeeds() {
+        MutableClock testClock = new MutableClock(Instant.parse("2026-09-24T12:00:00Z"));
+        ExotelIVRService serviceWithClock = new ExotelIVRService(
+                exotelSessionRepository, ivrGatewayService, exotelProperties, testClock
+        );
+
+        String callSid = "call_fresh_01";
+        String phone = "9876543210";
+
+        // T0: menu stage
+        ExotelPassthruResponseDto menuResp = serviceWithClock.processPassthru(
+                callSid, phone, null, "incoming", "1", null, "menu"
+        );
+        assertEquals("SUCCESS", menuResp.getStatus());
+
+        // T0 + 10 minutes (< 15 min): animal stage
+        testClock.advance(Duration.ofMinutes(10));
+
+        IVRSessionResponseDto animalStageResp = new IVRSessionResponseDto();
+        animalStageResp.setSessionId("ivr_sess_test_101");
+        animalStageResp.setCurrentState("SYMPTOM_SELECTION");
+        animalStageResp.setSelectedAnimalName("Cow");
+        when(ivrGatewayService.processInput(any())).thenReturn(animalStageResp);
+
+        ExotelPassthruResponseDto animalResp = serviceWithClock.processPassthru(
+                callSid, phone, null, "incoming", "1", null, "animal"
+        );
+        assertEquals("SUCCESS", animalResp.getStatus());
+        assertEquals("animal", animalResp.getStage());
+    }
+
+    @Test
+    void testExpiredSession_Over15Minutes_ThrowsException() {
+        MutableClock testClock = new MutableClock(Instant.parse("2026-09-24T12:00:00Z"));
+        ExotelIVRService serviceWithClock = new ExotelIVRService(
+                exotelSessionRepository, ivrGatewayService, exotelProperties, testClock
+        );
+
+        String callSid = "call_expired_01";
+        String phone = "9876543210";
+
+        // T0: menu stage
+        serviceWithClock.processPassthru(callSid, phone, null, "incoming", "1", null, "menu");
+
+        // T0 + 16 minutes (> 15 min): animal stage
+        testClock.advance(Duration.ofMinutes(16));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+                serviceWithClock.processPassthru(callSid, phone, null, "incoming", "1", null, "animal")
+        );
+        assertEquals("Exotel call session has expired.", ex.getMessage());
+    }
+
+    @Test
+    void testAbandonedSession_OlderThan15Minutes_CannotContinue() {
+        MutableClock testClock = new MutableClock(Instant.parse("2026-09-24T12:00:00Z"));
+        ExotelIVRService serviceWithClock = new ExotelIVRService(
+                exotelSessionRepository, ivrGatewayService, exotelProperties, testClock
+        );
+
+        String callSid = "call_abandoned_01";
+        String phone = "9876543210";
+
+        // T0: menu stage
+        serviceWithClock.processPassthru(callSid, phone, null, "incoming", "1", null, "menu");
+
+        // Advance 2 hours (e.g. caller hung up hours ago)
+        testClock.advance(Duration.ofHours(2));
+
+        // Attempting to submit symptom or confirm on abandoned session is rejected
+        IllegalArgumentException exSymptom = assertThrows(IllegalArgumentException.class, () ->
+                serviceWithClock.processPassthru(callSid, phone, null, "incoming", "1", null, "symptom")
+        );
+        assertEquals("Exotel call session has expired.", exSymptom.getMessage());
+
+        IllegalArgumentException exConfirm = assertThrows(IllegalArgumentException.class, () ->
+                serviceWithClock.processPassthru(callSid, phone, null, "incoming", "1", null, "confirm")
+        );
+        assertEquals("Exotel call session has expired.", exConfirm.getMessage());
+    }
+
+    @Test
+    void testTTLBoundary_DeterministicBehavior() {
+        MutableClock testClock = new MutableClock(Instant.parse("2026-09-24T12:00:00Z"));
+        ExotelIVRService serviceWithClock = new ExotelIVRService(
+                exotelSessionRepository, ivrGatewayService, exotelProperties, testClock
+        );
+
+        String callSid = "call_boundary_01";
+        String phone = "9876543210";
+
+        // T0: menu stage
+        serviceWithClock.processPassthru(callSid, phone, null, "incoming", "1", null, "menu");
+
+        IVRSessionResponseDto animalStageResp = new IVRSessionResponseDto();
+        animalStageResp.setSessionId("ivr_sess_test_101");
+        animalStageResp.setCurrentState("SYMPTOM_SELECTION");
+        animalStageResp.setSelectedAnimalName("Cow");
+        when(ivrGatewayService.processInput(any())).thenReturn(animalStageResp);
+
+        // T0 + 14 minutes 59 seconds: within TTL -> succeeds
+        testClock.advance(Duration.ofSeconds(14 * 60 + 59));
+        ExotelPassthruResponseDto resp = serviceWithClock.processPassthru(
+                callSid, phone, null, "incoming", "1", null, "animal"
+        );
+        assertEquals("SUCCESS", resp.getStatus());
+
+        // Now advance past 15 minutes from last session (animal session created at 12:14:59)
+        // Advance clock by 15 minutes and 2 seconds
+        testClock.advance(Duration.ofSeconds(15 * 60 + 2));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+                serviceWithClock.processPassthru(callSid, phone, null, "incoming", "1", null, "symptom")
+        );
+        assertEquals("Exotel call session has expired.", ex.getMessage());
+    }
+
+    @Test
+    void testCompletedCallSid_NewMenuRequest_Rejected() {
+        String callSid = "call_completed_01";
+        String phone = "9876543210";
+
+        // Pre-populate completed session in dbStore
+        ExotelCallSession completedSession = new ExotelCallSession();
+        completedSession.setId("sess_comp_01");
+        completedSession.setIdempotencyKey("exotel-" + callSid + "-stage-confirm-1");
+        completedSession.setCallSid(callSid);
+        completedSession.setCallerPhone(phone);
+        completedSession.setDigits("1");
+        completedSession.setStage("confirm");
+        completedSession.setAction("CONFIRMED_AND_SUBMITTED");
+        completedSession.setPashupulseSessionId("ivr_sess_comp_101");
+        completedSession.setStatus("SUCCESS");
+        completedSession.setCaseNumber("CAS-2026-8888");
+        completedSession.setCreatedAt(Instant.now());
+        dbStore.put(completedSession.getIdempotencyKey(), completedSession);
+
+        // Attempting to initiate a new menu request for already-completed CallSid must be rejected
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+                exotelIVRService.processPassthru(callSid, phone, null, "incoming", "1", null, "menu")
+        );
+        assertEquals("Exotel call session has already completed.", ex.getMessage());
+
+        // Verify gateway startSession was never called for this completed CallSid
+        verify(ivrGatewayService, never()).startSession(any());
+    }
+
+    @Test
+    void testNewCallSid_MenuRequest_Succeeds() {
+        String newCallSid = "call_genuinely_new_99";
+        String phone = "9876543210";
+
+        ExotelPassthruResponseDto resp = exotelIVRService.processPassthru(
+                newCallSid, phone, null, "incoming", "1", null, "menu"
+        );
+        assertNotNull(resp);
+        assertEquals("SUCCESS", resp.getStatus());
+        assertEquals("menu", resp.getStage());
     }
 }

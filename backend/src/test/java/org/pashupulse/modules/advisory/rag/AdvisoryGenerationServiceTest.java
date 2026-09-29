@@ -72,7 +72,7 @@ class AdvisoryGenerationServiceTest {
         assertEquals("FARMER", result.getRole());
         assertEquals("RAG_GROUNDED", result.getGenerationMode());
         assertEquals("LOCAL_GROUNDED", result.getProvider());
-        assertEquals("pashupulse-rag-v1.0", result.getModelVersion());
+        assertEquals("pashupulse-rag-v1.1", result.getModelVersion());
         assertTrue(result.getEvidenceCount() > 0);
         assertNotNull(result.getSources());
         assertFalse(result.getSources().isEmpty());

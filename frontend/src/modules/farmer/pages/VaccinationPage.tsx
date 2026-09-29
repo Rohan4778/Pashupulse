@@ -7,8 +7,12 @@ import { VaccineStatus } from '../types/farmer.types';
 
 export const VaccinationPage: React.FC = () => {
   const { t } = useLanguage();
-  const { vaccinations, markVaccineCompleted } = useFarmerStore();
+  const { vaccinations, markVaccineCompleted, fetchFarmerData } = useFarmerStore();
   const [selectedTab, setSelectedTab] = useState<VaccineStatus>('upcoming');
+
+  React.useEffect(() => {
+    fetchFarmerData();
+  }, [fetchFarmerData]);
 
   const page = t.farmerModule.vaccination;
 

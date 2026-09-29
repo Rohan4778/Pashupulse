@@ -23,6 +23,10 @@ public class StructuredSymptomAssessment {
     private String aiModel; // e.g. gemini-3.5-flash-lite
     private String assessmentSource; // AI_GEMINI or DETERMINISTIC_FALLBACK or OFFLINE_DETERMINISTIC
     private long latencyMs;
+    private long totalLatencyMs;
+    private int attemptCount = 1;
+    private int retryCount = 0;
+    private String rawResponseJson;
 
     public StructuredSymptomAssessment() {}
 
@@ -136,6 +140,38 @@ public class StructuredSymptomAssessment {
 
     public void setLatencyMs(long latencyMs) {
         this.latencyMs = latencyMs;
+    }
+
+    public long getTotalLatencyMs() {
+        return totalLatencyMs;
+    }
+
+    public void setTotalLatencyMs(long totalLatencyMs) {
+        this.totalLatencyMs = totalLatencyMs;
+    }
+
+    public int getAttemptCount() {
+        return attemptCount;
+    }
+
+    public void setAttemptCount(int attemptCount) {
+        this.attemptCount = attemptCount;
+    }
+
+    public int getRetryCount() {
+        return retryCount;
+    }
+
+    public void setRetryCount(int retryCount) {
+        this.retryCount = retryCount;
+    }
+
+    public String getRawResponseJson() {
+        return rawResponseJson;
+    }
+
+    public void setRawResponseJson(String rawResponseJson) {
+        this.rawResponseJson = rawResponseJson;
     }
 }
 

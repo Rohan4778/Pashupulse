@@ -20,6 +20,7 @@ public class DiseaseReportResponseDto {
     private String overallAssessment;
     private String reasoning;
     private String disclaimer;
+    private Long aiLatencyMs;
 
     public DiseaseReportResponseDto() {}
 
@@ -74,5 +75,8 @@ public class DiseaseReportResponseDto {
 
     public TriageResultDto getAiSuggestion() { return aiSuggestion; }
     public void setAiSuggestion(TriageResultDto aiSuggestion) { this.aiSuggestion = aiSuggestion; }
+
+    public Long getAiLatencyMs() { return aiLatencyMs; }
+    public void setAiLatencyMs(Long aiLatencyMs) { this.aiLatencyMs = aiLatencyMs; }
 }
 

@@ -1,10 +1,15 @@
 package org.pashupulse.modules.sync;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.pashupulse.modules.animal.Animal;
 import org.pashupulse.modules.animal.AnimalRepository;
 import org.pashupulse.modules.cases.SurveillanceCase;
@@ -175,6 +180,124 @@ class SyncGatewayServiceTest {
         assertEquals("REJECTED", result.getStatus());
         assertTrue(result.getMessage().contains("clientReportId is required"));
         verify(diseaseReportService, never()).submitReport(any());
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private void authenticateUser(UUID userId, String role) {
+        SimpleGrantedAuthority authority = new SimpleGrantedAuthority("ROLE_" + role);
+        UsernamePasswordAuthenticationToken auth =
+                new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of(authority));
+        SecurityContextHolder.getContext().setAuthentication(auth);
+    }
+
+    @Test
+    @DisplayName("Farmer checking sync status for own report succeeds and returns DTO")
+    void testCheckSyncStatus_FarmerOwnsReport_Succeeds() {
+        UUID farmerId = UUID.randomUUID();
+        authenticateUser(farmerId, "FARMER");
+
+        DiseaseReport report = new DiseaseReport();
+        report.setId("rep-1");
+        report.setClientReportId("client-123");
+        report.setCaseNumber("CAS-1001");
+        report.setFarmerId(farmerId);
+        report.setAnimalId("anm_1");
+
+        when(reportRepository.findByClientReportId("client-123")).thenReturn(Optional.of(report));
+
+        SurveillanceCase sc = new SurveillanceCase();
+        sc.setCaseNumber("CAS-1001");
+        sc.setPriority("urgent");
+        sc.setRiskScore(75);
+        when(caseRepository.findByCaseNumber("CAS-1001")).thenReturn(Optional.of(sc));
+
+        Optional<SyncReportResponseDto> result = syncGatewayService.checkSyncStatus("client-123");
+
+        assertTrue(result.isPresent());
+        assertEquals("client-123", result.get().getClientReportId());
+        assertEquals("CAS-1001", result.get().getCaseNumber());
+        assertEquals("urgent", result.get().getPriority());
+    }
+
+    @Test
+    @DisplayName("Farmer checking sync status for another farmer's report throws AccessDeniedException")
+    void testCheckSyncStatus_FarmerDoesNotOwnReport_ThrowsAccessDenied() {
+        UUID farmerA = UUID.randomUUID();
+        UUID farmerB = UUID.randomUUID();
+        authenticateUser(farmerA, "FARMER");
+
+        DiseaseReport report = new DiseaseReport();
+        report.setId("rep-2");
+        report.setClientReportId("client-victim-456");
+        report.setCaseNumber("CAS-2002");
+        report.setFarmerId(farmerB);
+
+        when(reportRepository.findByClientReportId("client-victim-456")).thenReturn(Optional.of(report));
+
+        AccessDeniedException ex = assertThrows(AccessDeniedException.class, () ->
+                syncGatewayService.checkSyncStatus("client-victim-456"));
+        assertTrue(ex.getMessage().contains("You can only access sync status for your own disease reports"));
+        verify(caseRepository, never()).findByCaseNumber(any());
+    }
+
+    @Test
+    @DisplayName("Farmer checking sync status for report with null farmerId throws AccessDeniedException")
+    void testCheckSyncStatus_ReportHasNullFarmerId_ThrowsAccessDenied() {
+        UUID farmerA = UUID.randomUUID();
+        authenticateUser(farmerA, "FARMER");
+
+        DiseaseReport report = new DiseaseReport();
+        report.setId("rep-3");
+        report.setClientReportId("client-orphaned-789");
+        report.setFarmerId(null);
+
+        when(reportRepository.findByClientReportId("client-orphaned-789")).thenReturn(Optional.of(report));
+
+        assertThrows(AccessDeniedException.class, () ->
+                syncGatewayService.checkSyncStatus("client-orphaned-789"));
+    }
+
+    @Test
+    @DisplayName("Operational role (VET) can check sync status for any report")
+    void testCheckSyncStatus_OperationalRoleVet_CanCheckAnyReport() {
+        UUID farmerB = UUID.randomUUID();
+        authenticateUser(UUID.randomUUID(), "VET");
+
+        DiseaseReport report = new DiseaseReport();
+        report.setId("rep-4");
+        report.setClientReportId("client-vet-query");
+        report.setCaseNumber("CAS-4004");
+        report.setFarmerId(farmerB);
+
+        when(reportRepository.findByClientReportId("client-vet-query")).thenReturn(Optional.of(report));
+
+        SurveillanceCase sc = new SurveillanceCase();
+        sc.setCaseNumber("CAS-4004");
+        sc.setPriority("routine");
+        sc.setRiskScore(40);
+        when(caseRepository.findByCaseNumber("CAS-4004")).thenReturn(Optional.of(sc));
+
+        Optional<SyncReportResponseDto> result = syncGatewayService.checkSyncStatus("client-vet-query");
+
+        assertTrue(result.isPresent());
+        assertEquals("CAS-4004", result.get().getCaseNumber());
+    }
+
+    @Test
+    @DisplayName("Unknown clientReportId returns empty Optional without exception")
+    void testCheckSyncStatus_UnknownReport_ReturnsEmpty() {
+        UUID farmer = UUID.randomUUID();
+        authenticateUser(farmer, "FARMER");
+
+        when(reportRepository.findByClientReportId("unknown-id")).thenReturn(Optional.empty());
+
+        Optional<SyncReportResponseDto> result = syncGatewayService.checkSyncStatus("unknown-id");
+
+        assertTrue(result.isEmpty());
     }
 }
 

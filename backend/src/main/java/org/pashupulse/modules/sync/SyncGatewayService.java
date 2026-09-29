@@ -10,7 +10,9 @@ import org.pashupulse.modules.report.DiseaseReportRepository;
 import org.pashupulse.modules.report.DiseaseReportResponseDto;
 import org.pashupulse.modules.report.DiseaseReportService;
 import org.pashupulse.modules.report.SymptomReportRequest;
+import org.pashupulse.modules.user.User;
 import org.pashupulse.modules.user.UserRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -146,24 +148,42 @@ public class SyncGatewayService {
         if (clientReportId == null || clientReportId.trim().isBlank()) {
             return Optional.empty();
         }
-        return reportRepository.findByClientReportId(clientReportId.trim())
-                .map(r -> {
-                    Optional<SurveillanceCase> sc = caseRepository.findByCaseNumber(r.getCaseNumber());
-                    SyncReportResponseDto dto = new SyncReportResponseDto();
-                    dto.setStatus("ALREADY_EXISTS");
-                    dto.setClientReportId(r.getClientReportId());
-                    dto.setReportId(r.getId());
-                    dto.setCaseNumber(r.getCaseNumber());
-                    dto.setCaseId(r.getCaseNumber());
-                    dto.setAnimalId(r.getAnimalId());
-                    dto.setPriority(sc.map(SurveillanceCase::getPriority).orElse("routine"));
-                    dto.setRiskScore(sc.map(SurveillanceCase::getRiskScore).orElse(50));
-                    dto.setRiskLevel(sc.map(s -> s.getRiskScore() >= 70 ? "HIGH" : (s.getRiskScore() >= 40 ? "MEDIUM" : "LOW")).orElse("MEDIUM"));
-                    dto.setAssignedDoctor(r.getAssignedVetName());
-                    dto.setSuspectedCondition(sc.map(SurveillanceCase::getSuspectedCondition).orElse("Reported"));
-                    dto.setMessage("Report is already synchronized.");
-                    return dto;
-                });
+
+        Optional<DiseaseReport> reportOpt = reportRepository.findByClientReportId(clientReportId.trim());
+        if (reportOpt.isEmpty()) {
+            return Optional.empty();
+        }
+
+        DiseaseReport r = reportOpt.get();
+
+        // Step 14.5 / MED-02: Tenant Isolation / IDOR protection for sync status
+        if (SecurityUtils.isFarmer()) {
+            Optional<UUID> currentUserId = SecurityUtils.getCurrentUserUuid();
+            if (currentUserId.isEmpty()) {
+                currentUserId = SecurityUtils.getCurrentUserId()
+                        .flatMap(userRepository::findByMobile)
+                        .map(User::getId);
+            }
+            if (currentUserId.isEmpty() || r.getFarmerId() == null || !r.getFarmerId().equals(currentUserId.get())) {
+                throw new AccessDeniedException("You can only access sync status for your own disease reports.");
+            }
+        }
+
+        Optional<SurveillanceCase> sc = caseRepository.findByCaseNumber(r.getCaseNumber());
+        SyncReportResponseDto dto = new SyncReportResponseDto();
+        dto.setStatus("ALREADY_EXISTS");
+        dto.setClientReportId(r.getClientReportId());
+        dto.setReportId(r.getId());
+        dto.setCaseNumber(r.getCaseNumber());
+        dto.setCaseId(r.getCaseNumber());
+        dto.setAnimalId(r.getAnimalId());
+        dto.setPriority(sc.map(SurveillanceCase::getPriority).orElse("routine"));
+        dto.setRiskScore(sc.map(SurveillanceCase::getRiskScore).orElse(50));
+        dto.setRiskLevel(sc.map(s -> s.getRiskScore() >= 70 ? "HIGH" : (s.getRiskScore() >= 40 ? "MEDIUM" : "LOW")).orElse("MEDIUM"));
+        dto.setAssignedDoctor(r.getAssignedVetName());
+        dto.setSuspectedCondition(sc.map(SurveillanceCase::getSuspectedCondition).orElse("Reported"));
+        dto.setMessage("Report is already synchronized.");
+        return Optional.of(dto);
     }
 }
 

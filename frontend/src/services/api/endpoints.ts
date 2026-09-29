@@ -1,9 +1,35 @@
 /**
  * PashuPulse REST API Endpoint Constants
  */
-export const API_BASE_URL =
-  (import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL ||
-  'http://localhost:8085/api/v1';
+const getRawBase = (): string => {
+  const envUrl = (import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL;
+
+  // In a standard web browser:
+  if (typeof window !== 'undefined' && window.location) {
+    const hostname = window.location.hostname;
+    const isNative = Boolean((window as any).Capacitor?.isNativePlatform?.());
+
+    // When running in a web browser on localhost or 127.0.0.1, always connect to localhost:8085
+    // so development works reliably regardless of roaming Wi-Fi or stale LAN IP configurations.
+    if (!isNative && (hostname === 'localhost' || hostname === '127.0.0.1')) {
+      return 'http://localhost:8085';
+    }
+
+    // When accessed via a LAN IP (e.g. http://10.180.135.8:5173), dynamically pair with that same host
+    if (!isNative && /^\d+\.\d+\.\d+\.\d+$/.test(hostname)) {
+      return `http://${hostname}:8085`;
+    }
+  }
+
+  return envUrl || 'http://localhost:8085';
+};
+
+const rawBase = getRawBase();
+const sanitizedBase = rawBase.replace(/\/+$/, '');
+
+export const API_BASE_URL = sanitizedBase.endsWith('/api/v1')
+  ? sanitizedBase
+  : `${sanitizedBase}/api/v1`;
 
 export const ENDPOINTS = {
   // 1. Authentication
@@ -25,6 +51,7 @@ export const ENDPOINTS = {
     REGISTER: `${API_BASE_URL}/animals`,
     GET_BY_ID: (id: string) => `${API_BASE_URL}/animals/${id}`,
     PASSPORT: (id: string) => `${API_BASE_URL}/animals/${id}/passport`,
+    IMAGE_ANALYSIS: `${API_BASE_URL}/animals/image-analysis`,
   },
 
   // 3. Disease Reports & Triage
@@ -103,5 +130,10 @@ export const ENDPOINTS = {
   SMS: {
     WEBHOOK: `${API_BASE_URL}/sms/webhook`,
     OUTBOX: `${API_BASE_URL}/sms/outbox`,
+  },
+
+  // 14. Real-time Weather Context
+  WEATHER: {
+    CURRENT: `${API_BASE_URL}/weather/current`,
   },
 } as const;

@@ -8,11 +8,20 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 public class GeminiPart {
 
     private String text;
+    private GeminiBlob inlineData;
 
     public GeminiPart() {}
 
     public GeminiPart(String text) {
         this.text = text;
+    }
+
+    public GeminiPart(GeminiBlob inlineData) {
+        this.inlineData = inlineData;
+    }
+
+    public GeminiPart(String mimeType, String base64Data) {
+        this.inlineData = new GeminiBlob(mimeType, base64Data);
     }
 
     public String getText() {
@@ -22,5 +31,12 @@ public class GeminiPart {
     public void setText(String text) {
         this.text = text;
     }
-}
 
+    public GeminiBlob getInlineData() {
+        return inlineData;
+    }
+
+    public void setInlineData(GeminiBlob inlineData) {
+        this.inlineData = inlineData;
+    }
+}

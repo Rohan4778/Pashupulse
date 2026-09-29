@@ -10,6 +10,12 @@ public class GeminiResponseDto {
     private List<Candidate> candidates;
     private Map<String, Object> usageMetadata;
 
+    // Phase 3: Retry and latency metadata
+    private int attemptCount = 1;
+    private int retryCount = 0;
+    private long lastAttemptLatencyMs = 0;
+    private long totalLatencyMs = 0;
+
     public GeminiResponseDto() {}
 
     public List<Candidate> getCandidates() {
@@ -26,6 +32,38 @@ public class GeminiResponseDto {
 
     public void setUsageMetadata(Map<String, Object> usageMetadata) {
         this.usageMetadata = usageMetadata;
+    }
+
+    public int getAttemptCount() {
+        return attemptCount;
+    }
+
+    public void setAttemptCount(int attemptCount) {
+        this.attemptCount = attemptCount;
+    }
+
+    public int getRetryCount() {
+        return retryCount;
+    }
+
+    public void setRetryCount(int retryCount) {
+        this.retryCount = retryCount;
+    }
+
+    public long getLastAttemptLatencyMs() {
+        return lastAttemptLatencyMs;
+    }
+
+    public void setLastAttemptLatencyMs(long lastAttemptLatencyMs) {
+        this.lastAttemptLatencyMs = lastAttemptLatencyMs;
+    }
+
+    public long getTotalLatencyMs() {
+        return totalLatencyMs;
+    }
+
+    public void setTotalLatencyMs(long totalLatencyMs) {
+        this.totalLatencyMs = totalLatencyMs;
     }
 
     public String extractFirstText() {

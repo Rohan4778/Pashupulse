@@ -61,6 +61,10 @@ export interface SymptomReport {
   assignedVetName?: string;
   assignedVetMobile?: string;
   vetNotes?: string;
+  latitude?: number;
+  longitude?: number;
+  locationAccuracyMeters?: number;
+  weatherUnavailable?: boolean;
 }
 
 export interface VaccineRecord {
@@ -137,6 +141,22 @@ export interface TriageEvaluation {
   reasoning?: string;
   veterinaryReviewRequired?: boolean;
   disclaimer?: string;
+  location?: {
+    latitude: number;
+    longitude: number;
+    accuracyMeters?: number;
+  };
+  weatherContext?: {
+    temperatureC: number;
+    humidityPercent: number;
+    rainfallMm: number;
+    windSpeedKmh: number;
+    condition: string;
+    observedAt: string;
+    source: string;
+    unavailable?: boolean;
+  };
+  weatherUnavailable?: boolean;
   aiSuggestion?: {
     riskScore: number;
     riskLevel: string;

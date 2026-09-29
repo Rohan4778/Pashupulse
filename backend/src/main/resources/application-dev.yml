@@ -1,5 +1,10 @@
 server:
   port: 8085
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+    include-exception: false
 
 spring:
   datasource:
@@ -26,6 +31,10 @@ app:
     expiration-ms: 86400000
 
 pashupulse:
+  auth:
+    rate-limit:
+      max-attempts: ${LOGIN_RATE_LIMIT_MAX_ATTEMPTS:5}
+      window-seconds: ${LOGIN_RATE_LIMIT_WINDOW_SECONDS:900}
   risk:
     hybrid:
       rule-weight: 0.40
@@ -41,6 +50,10 @@ pashupulse:
         vaccination-vulnerability: 1.8
         spatial-clustering: 1.5
         vector-stress: 1.4
+    spatial:
+      cluster-radius-km: 5.0
+      lookback-days: 7
+      minimum-cases: 2
   surveillance:
     default-containment-radius-km: 3.0
     default-surveillance-radius-km: 10.0
@@ -53,6 +66,8 @@ pashupulse:
       connect-timeout-ms: ${GEMINI_CONNECT_TIMEOUT_MS:5000}
   exotel:
     enabled: false
+    webhook-token: ${EXOTEL_WEBHOOK_TOKEN:}
+    session-timeout-minutes: 15
 
 gemini:
   api-key: ${GEMINI_API_KEY:}

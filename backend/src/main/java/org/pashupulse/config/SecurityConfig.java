@@ -1,5 +1,6 @@
 package org.pashupulse.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -17,6 +18,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -26,6 +28,9 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @Value("${pashupulse.cors.allowed-origins:}")
+    private String additionalAllowedOrigins;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
@@ -42,21 +47,23 @@ public class SecurityConfig {
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .headers(headers -> headers.frameOptions(HeadersConfigurer.FrameOptionsConfig::disable)) // For H2 console
+            .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
                     "/api/v1/auth/**",
                     "/api/v1/health",
                     "/api/v1/public/**",
-                    "/api/v1/ivr/**",
-                    "/api/v1/sms/**",
-                    "/api/v1/exotel/**",
+                    "/api/v1/sms/webhook",
+                    "/api/v1/exotel/ivr/passthru",
+                    "/api/v1/exotel/health",
                     "/h2-console/**",
                     "/swagger-ui/**",
                     "/swagger-ui.html",
                     "/v3/api-docs/**"
                 ).permitAll()
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                .requestMatchers("/api/v1/sms/outbox", "/api/v1/sms/simulate", "/api/v1/sms/mock").hasAnyRole("OFFICER", "ADMIN")
+                .requestMatchers("/api/v1/ivr/**").hasAnyRole("OFFICER", "ADMIN")
                 .requestMatchers("/api/v1/officer/**").hasAnyRole("OFFICER", "ADMIN")
                 .requestMatchers("/api/v1/gis/**").hasAnyRole("OFFICER", "VET", "ADMIN")
                 .requestMatchers("/api/v1/ai/**").hasAnyRole("OFFICER", "VET", "ADMIN")
@@ -66,8 +73,10 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/farmers/**").hasAnyRole("FARMER", "VET", "OFFICER", "ADMIN")
                 .requestMatchers("/api/v1/animals/**").hasAnyRole("FARMER", "VET", "OFFICER", "ADMIN")
                 .requestMatchers("/api/v1/disease-reports/**").hasAnyRole("FARMER", "VET", "OFFICER", "ADMIN")
+                .requestMatchers(HttpMethod.PATCH, "/api/v1/cases/**").hasAnyRole("VET", "OFFICER", "ADMIN")
                 .requestMatchers("/api/v1/cases/**").hasAnyRole("FARMER", "VET", "OFFICER", "ADMIN")
-                .requestMatchers("/api/v1/vaccinations/**").hasAnyRole("FARMER", "VET", "OFFICER", "ADMIN")
+                .requestMatchers(HttpMethod.PATCH, "/api/v1/vaccinations/**").hasAnyRole("VET", "PARAVET", "OFFICER", "ADMIN")
+                .requestMatchers("/api/v1/vaccinations/**").hasAnyRole("FARMER", "VET", "PARAVET", "OFFICER", "ADMIN")
                 .requestMatchers("/api/v1/sync", "/api/v1/sync/**").hasAnyRole("FARMER", "VET", "OFFICER", "ADMIN")
                 .requestMatchers("/api/v1/advisory/officer", "/api/v1/advisory/officer/**").hasAnyRole("OFFICER", "ADMIN")
                 .requestMatchers("/api/v1/advisory/vet", "/api/v1/advisory/vet/**").hasAnyRole("VET", "OFFICER", "ADMIN")
@@ -88,10 +97,36 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of("*"));
+
+        List<String> allowedOriginPatterns = new ArrayList<>(Arrays.asList(
+                "http://localhost",
+                "http://localhost:*",
+                "http://127.0.0.1",
+                "http://127.0.0.1:*",
+                "https://localhost",
+                "https://localhost:*",
+                "capacitor://localhost",
+                "capacitor://localhost:*",
+                "http://10.*.*.*",
+                "http://10.*.*.*:*",
+                "http://192.168.*.*",
+                "http://192.168.*.*:*",
+                "http://172.*.*.*",
+                "http://172.*.*.*:*"
+        ));
+
+        if (additionalAllowedOrigins != null && !additionalAllowedOrigins.isBlank()) {
+            Arrays.stream(additionalAllowedOrigins.split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .forEach(allowedOriginPatterns::add);
+        }
+
+        configuration.setAllowedOriginPatterns(allowedOriginPatterns);
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Requested-With", "Accept"));
-        configuration.setAllowCredentials(true);
+        configuration.setAllowCredentials(false);
+        configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

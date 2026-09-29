@@ -30,5 +30,11 @@ public class DiseaseReportController {
         List<DiseaseReport> reports = reportService.getAllReports();
         return ResponseEntity.ok(ApiResponse.success(reports));
     }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<ApiResponse<DiseaseReportResponseDto>> getReportById(@PathVariable String id) {
+        DiseaseReportResponseDto response = reportService.getReportById(id);
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
 }
 

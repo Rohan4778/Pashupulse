@@ -18,7 +18,7 @@ import { useFarmerStore } from '../store/useFarmerStore';
 import { CaseStatusBadge } from '../components/CaseStatusBadge';
 
 export const FarmerDashboard: React.FC = () => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { user } = useAuth();
   const { animals, cases, vaccinations, advisories, currentFarm, fetchFarmerData } = useFarmerStore();
 
@@ -105,7 +105,7 @@ export const FarmerDashboard: React.FC = () => {
             {animals.length}
           </div>
           <div className="text-[11px] text-emerald-700 font-semibold mt-1 flex items-center gap-1">
-            <span>View Herd</span>
+            <span>{language === 'mr' ? 'कळप पहा' : language === 'hi' ? 'पशुधन देखें' : 'View Herd'}</span>
             <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
           </div>
         </Link>
@@ -127,7 +127,19 @@ export const FarmerDashboard: React.FC = () => {
             {activeCasesCount}
           </div>
           <div className="text-[11px] text-red-700 font-semibold mt-1 flex items-center gap-1">
-            <span>{activeCasesCount > 0 ? 'Review Status' : 'No Open Cases'}</span>
+            <span>
+              {activeCasesCount > 0
+                ? language === 'mr'
+                  ? 'स्थिती तपासा'
+                  : language === 'hi'
+                  ? 'स्थिति देखें'
+                  : 'Review Status'
+                : language === 'mr'
+                ? 'सक्रिय केसेस नाहीत'
+                : language === 'hi'
+                ? 'कोई केस नहीं'
+                : 'No Open Cases'}
+            </span>
             <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
           </div>
         </Link>
@@ -149,7 +161,13 @@ export const FarmerDashboard: React.FC = () => {
             {upcomingVaccinesCount}
           </div>
           <div className="text-[11px] text-amber-800 font-semibold mt-1 flex items-center gap-1">
-            <span>View Schedule</span>
+            <span>
+              {language === 'mr'
+                ? 'वेळापत्रक पहा'
+                : language === 'hi'
+                ? 'शेड्यूल देखें'
+                : 'View Schedule'}
+            </span>
             <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
           </div>
         </Link>
@@ -171,7 +189,13 @@ export const FarmerDashboard: React.FC = () => {
             {advisories.length}
           </div>
           <div className="text-[11px] text-blue-700 font-semibold mt-1 flex items-center gap-1">
-            <span>Read Advice</span>
+            <span>
+              {language === 'mr'
+                ? 'सल्ला वाचा'
+                : language === 'hi'
+                ? 'सलाह पढ़ें'
+                : 'Read Advice'}
+            </span>
             <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
           </div>
         </Link>
@@ -272,30 +296,36 @@ export const FarmerDashboard: React.FC = () => {
           </div>
 
           <div className="space-y-2.5">
-            {recentCases.map((item) => (
-              <Link
-                key={item.id}
-                to="/farmer/cases"
-                className="p-3.5 rounded-2xl bg-gray-50 hover:bg-brand-soft/40 border border-gray-100 flex items-center justify-between gap-3 transition-colors"
-              >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-xs sm:text-sm text-gray-900 truncate">
-                      {item.animalName}
-                    </span>
-                    <span className="text-[10px] font-mono text-gray-400">
-                      #{item.id}
-                    </span>
+            {recentCases.length > 0 ? (
+              recentCases.map((item) => (
+                <Link
+                  key={item.id}
+                  to="/farmer/cases"
+                  className="p-3.5 rounded-2xl bg-gray-50 hover:bg-brand-soft/40 border border-gray-100 flex items-center justify-between gap-3 transition-colors"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-xs sm:text-sm text-gray-900 truncate">
+                        {item.animalName}
+                      </span>
+                      <span className="text-[10px] font-mono text-gray-400">
+                        #{item.id}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-500 truncate">
+                      {item.description}
+                    </p>
                   </div>
-                  <p className="text-xs text-gray-500 truncate">
-                    {item.description}
-                  </p>
-                </div>
-                <div className="shrink-0">
-                  <CaseStatusBadge status={item.status} size="sm" />
-                </div>
-              </Link>
-            ))}
+                  <div className="shrink-0">
+                    <CaseStatusBadge status={item.status} size="sm" />
+                  </div>
+                </Link>
+              ))
+            ) : (
+              <div className="py-6 text-center text-xs text-gray-400">
+                {language === 'mr' ? 'कोणतीही सक्रिय केस नाही' : language === 'hi' ? 'कोई सक्रिय केस नहीं' : 'No active cases'}
+              </div>
+            )}
           </div>
         </div>
 
@@ -316,28 +346,37 @@ export const FarmerDashboard: React.FC = () => {
           </div>
 
           <div className="space-y-2.5">
-            {upcomingVaccines.map((item) => (
-              <div
-                key={item.id}
-                className="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-100 flex items-center justify-between gap-3"
-              >
-                <div className="space-y-0.5">
-                  <div className="font-bold text-xs sm:text-sm text-gray-900">
-                    {item.animalName} • {item.vaccineName}
-                  </div>
-                  <div className="text-xs text-gray-500 flex items-center gap-1">
-                    <Calendar className="w-3 h-3 text-amber-700" />
-                    <span>Due Date: <strong>{item.dueDate}</strong></span>
-                  </div>
-                </div>
-                <Link
-                  to="/farmer/vaccination"
-                  className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+            {upcomingVaccines.length > 0 ? (
+              upcomingVaccines.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-100 flex items-center justify-between gap-3"
                 >
-                  View
-                </Link>
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-xs sm:text-sm text-gray-900">
+                      {item.animalName} • {item.vaccineName}
+                    </div>
+                    <div className="text-xs text-gray-500 flex items-center gap-1">
+                      <Calendar className="w-3 h-3 text-amber-700" />
+                      <span>
+                        {language === 'mr' ? 'देय तारीख:' : language === 'hi' ? 'नियत तिथि:' : 'Due Date:'}{' '}
+                        <strong>{item.dueDate}</strong>
+                      </span>
+                    </div>
+                  </div>
+                  <Link
+                    to="/farmer/vaccination"
+                    className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                  >
+                    {language === 'mr' ? 'पहा' : language === 'hi' ? 'देखें' : 'View'}
+                  </Link>
+                </div>
+              ))
+            ) : (
+              <div className="py-6 text-center text-xs text-gray-400">
+                {t.farmerModule.vaccination.emptyTitle || (language === 'mr' ? 'कोणतेही आगामी लसीकरण नाही' : language === 'hi' ? 'कोई आगामी टीकाकरण नहीं' : 'No upcoming vaccinations')}
               </div>
-            ))}
+            )}
           </div>
         </div>
       </div>

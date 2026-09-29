@@ -70,6 +70,9 @@ public class CaseService {
 
     @Transactional
     public SurveillanceCase updateCaseStatus(String id, String status, String clinicalNotes) {
+        if (SecurityUtils.isFarmer()) {
+            throw new AccessDeniedException("Farmers are not authorized to update clinical case status.");
+        }
         SurveillanceCase sc = getCaseById(id);
         caseWorkflowService.validateTransition(sc.getStatus(), status);
 

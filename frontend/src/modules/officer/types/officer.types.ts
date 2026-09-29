@@ -67,6 +67,9 @@ export interface DistrictRiskZone {
   quarantineStatus: 'Active' | 'Under Watch' | 'Normal';
   lastUpdated: string;
   ringVaccinationStatus: string;
+  latitude?: number;
+  longitude?: number;
+  containmentRadiusKm?: number;
 }
 
 export interface VetStaffWorkload {

@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 public class ExotelProperties {
 
     private boolean enabled = false;
+    private String webhookToken;
 
     public boolean isEnabled() {
         return enabled;
@@ -19,6 +20,24 @@ public class ExotelProperties {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public String getWebhookToken() {
+        return webhookToken;
+    }
+
+    public void setWebhookToken(String webhookToken) {
+        this.webhookToken = webhookToken;
+    }
+
+    private int sessionTimeoutMinutes = 15;
+
+    public int getSessionTimeoutMinutes() {
+        return sessionTimeoutMinutes;
+    }
+
+    public void setSessionTimeoutMinutes(int sessionTimeoutMinutes) {
+        this.sessionTimeoutMinutes = sessionTimeoutMinutes;
     }
 }
 

@@ -6,9 +6,12 @@ import org.pashupulse.modules.ivr.IVRSessionResponseDto;
 import org.pashupulse.modules.ivr.IVRSessionStartRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
@@ -32,17 +35,27 @@ public class ExotelIVRService {
     private final ExotelSessionRepository exotelSessionRepository;
     private final IVRGatewayService ivrGatewayService;
     private final ExotelProperties exotelProperties;
+    private final Clock clock;
 
     // In-memory cache used as a lightweight performance cache only.
     // Authoritative idempotency is strictly backed by PostgreSQL (exotelSessionRepository).
     private final Map<String, ExotelPassthruResponseDto> memoryCache = new ConcurrentHashMap<>();
 
+    @Autowired
     public ExotelIVRService(ExotelSessionRepository exotelSessionRepository,
                             IVRGatewayService ivrGatewayService,
                             ExotelProperties exotelProperties) {
+        this(exotelSessionRepository, ivrGatewayService, exotelProperties, Clock.systemUTC());
+    }
+
+    public ExotelIVRService(ExotelSessionRepository exotelSessionRepository,
+                            IVRGatewayService ivrGatewayService,
+                            ExotelProperties exotelProperties,
+                            Clock clock) {
         this.exotelSessionRepository = exotelSessionRepository;
         this.ivrGatewayService = ivrGatewayService;
         this.exotelProperties = exotelProperties;
+        this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
     /**
@@ -167,6 +180,12 @@ public class ExotelIVRService {
     private ExotelPassthruResponseDto handleMenuStage(String callSid, String normalizedPhone, String rawCallTo,
                                                       String rawDirection, String rawCustomField, String normalizedDigits,
                                                       String idempotencyKey) {
+        // Prevent completed CallSid reuse
+        Optional<ExotelCallSession> latestSessionOpt = exotelSessionRepository.findTopByCallSidOrderByCreatedAtDesc(callSid);
+        if (latestSessionOpt.isPresent() && "confirm".equals(latestSessionOpt.get().getStage())) {
+            throw new IllegalArgumentException("Exotel call session has already completed.");
+        }
+
         if (!"1".equals(normalizedDigits) && !"2".equals(normalizedDigits)) {
             throw new IllegalArgumentException("Unsupported DTMF digits for menu stage: " + normalizedDigits + ". Expected '1' (Report) or '2' (Status).");
         }
@@ -337,6 +356,19 @@ public class ExotelIVRService {
         if ("confirm".equals(session.getStage())) {
             throw new IllegalArgumentException("CallSid " + callSid + " has already completed confirmation stage. No further stages allowed.");
         }
+
+        int timeoutMinutes = (exotelProperties != null && exotelProperties.getSessionTimeoutMinutes() > 0)
+                ? exotelProperties.getSessionTimeoutMinutes()
+                : 15;
+        Duration timeoutDuration = Duration.ofMinutes(timeoutMinutes);
+        Instant now = Instant.now(clock);
+        if (session.getCreatedAt() != null) {
+            Duration age = Duration.between(session.getCreatedAt(), now);
+            if (age.compareTo(timeoutDuration) > 0) {
+                throw new IllegalArgumentException("Exotel call session has expired.");
+            }
+        }
+
         return session;
     }
 
@@ -360,8 +392,8 @@ public class ExotelIVRService {
         s.setStatus(status);
         s.setResponsePayload(responsePayload);
         s.setCaseNumber(caseNumber);
-        s.setCreatedAt(Instant.now());
-        s.setUpdatedAt(Instant.now());
+        s.setCreatedAt(Instant.now(clock));
+        s.setUpdatedAt(Instant.now(clock));
         return s;
     }
 

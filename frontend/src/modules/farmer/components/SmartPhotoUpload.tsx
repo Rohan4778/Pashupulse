@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Camera,
   Image as ImageIcon,
@@ -11,57 +11,34 @@ import {
   Trash2,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   X,
   RefreshCw,
   Check,
-  ShieldCheck,
-  Scale,
-  Activity,
+  Loader2,
+  Eye,
+  Info,
 } from 'lucide-react';
 import { useLanguage } from '../../../i18n/LanguageContext';
 import { AnimalType } from '../types/farmer.types';
+import { animalApi, AnimalImageAnalysisResult } from '../../../services/api/animalApi';
 
 interface SmartPhotoUploadProps {
   photoUrl: string;
   onPhotoChange: (newUrl: string) => void;
   animalType: AnimalType;
   animalCategory?: string;
-  samplePhotos: string[];
   onBreedDetected?: (breed: string) => void;
 }
 
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB (aligned with backend limit)
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-
-// Mock AI recognition presets by animal type / category
-const AI_PRESETS: Record<string, { breed: string; bcs: string; weight: string; confidence: number }> = {
-  cow: { breed: 'Gir (गीर)', bcs: '3.5 / Normal', weight: '380 - 420 kg', confidence: 96 },
-  buffalo: { breed: 'Murrah (मुऱ्हा)', bcs: '4.0 / Robust', weight: '450 - 520 kg', confidence: 95 },
-  goat: { breed: 'Osmanabadi (उस्मानाबादी)', bcs: '3.0 / Healthy', weight: '32 - 40 kg', confidence: 94 },
-  sheep: { breed: 'Deccani (दख्खनी)', bcs: '3.0 / Healthy', weight: '28 - 36 kg', confidence: 93 },
-  poultry: { breed: 'Kadaknath (कडकनाथ)', bcs: 'Optimal', weight: '1.8 - 2.4 kg', confidence: 97 },
-  Horse: { breed: 'Marwari (मारवाडी)', bcs: '4.0 / Athletic', weight: '420 - 480 kg', confidence: 95 },
-  Donkey: { breed: 'Spiti / Indian Donkey', bcs: '3.5 / Good', weight: '180 - 220 kg', confidence: 92 },
-  Camel: { breed: 'Kachchhi Camel', bcs: '3.8 / Strong', weight: '550 - 650 kg', confidence: 96 },
-  Dog: { breed: 'Mudhol Hound / Caravan', bcs: 'Healthy', weight: '22 - 28 kg', confidence: 94 },
-  Cat: { breed: 'Domestic Shorthair', bcs: 'Normal', weight: '3.5 - 5 kg', confidence: 93 },
-  Rabbit: { breed: 'New Zealand White', bcs: 'Healthy', weight: '3 - 4.5 kg', confidence: 91 },
-  Duck: { breed: 'Indian Runner Duck', bcs: 'Optimal', weight: '1.6 - 2.2 kg', confidence: 95 },
-  Turkey: { breed: 'Broad Breasted Bronze', bcs: 'Robust', weight: '8 - 14 kg', confidence: 92 },
-  Pig: { breed: 'Large White Yorkshire', bcs: '4.0 / Heavy', weight: '120 - 180 kg', confidence: 94 },
-  Fish: { breed: 'Rohu / Catla Carp', bcs: 'Fresh', weight: '1.5 - 3 kg', confidence: 90 },
-  'Bee Colony': { breed: 'Apis cerana indica', bcs: 'Active Hive', weight: 'Multi-frame', confidence: 92 },
-  'Pet Animal': { breed: 'Domestic Pet', bcs: 'Healthy', weight: 'Normal', confidence: 90 },
-  'Wildlife Rescue Animal': { breed: 'Spotted Deer / Wild Specimen', bcs: 'Fair', weight: 'Variable', confidence: 91 },
-  Other: { breed: 'Indigenously Adapted', bcs: 'Good', weight: 'Medium', confidence: 90 },
-};
 
 export const SmartPhotoUpload: React.FC<SmartPhotoUploadProps> = ({
   photoUrl,
   onPhotoChange,
   animalType,
   animalCategory,
-  samplePhotos,
   onBreedDetected,
 }) => {
   const { t } = useLanguage();
@@ -71,43 +48,50 @@ export const SmartPhotoUpload: React.FC<SmartPhotoUploadProps> = ({
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const dragDropInputRef = useRef<HTMLInputElement | null>(null);
+  const lastFileRef = useRef<File | Blob | null>(null);
 
   const [isDragging, setIsDragging] = useState(false);
-  const [fileName, setFileName] = useState<string>('sample_animal_photo.jpg');
-  const [fileSize, setFileSize] = useState<string>('1.2 MB');
-  const [uploadSource, setUploadSource] = useState<'camera' | 'gallery' | 'dragdrop' | 'sample'>('sample');
+  const [fileName, setFileName] = useState<string>('');
+  const [fileSize, setFileSize] = useState<string>('');
+  const [uploadSource, setUploadSource] = useState<'camera' | 'gallery' | 'dragdrop' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // AI Analysis state
+  // Real AI Analysis state
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [aiConfidence, setAiConfidence] = useState<number>(95);
-  const [detectedBreed, setDetectedBreed] = useState<string>('Gir (गीर)');
-  const [autoFilled, setAutoFilled] = useState(false);
+  const [analysisResult, setAnalysisResult] = useState<AnimalImageAnalysisResult | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [suggestionApplied, setSuggestionApplied] = useState(false);
 
   // Crop modal state
   const [isCropping, setIsCropping] = useState(false);
   const [cropZoom, setCropZoom] = useState<number>(1);
   const [cropRotation, setCropRotation] = useState<number>(0);
 
-  // Determine current recognition preset
-  const currentKey = animalType === 'other' ? animalCategory || 'Other' : animalType;
-  const currentPreset = AI_PRESETS[currentKey] || AI_PRESETS.cow;
-
-  // Trigger simulated AI recognition on photo change
-  const runAiRecognition = useCallback(() => {
+  // Trigger real backend multimodal image analysis
+  const executeAnalysis = async (fileOrBlob: File | Blob) => {
     setIsAnalyzing(true);
-    setAutoFilled(false);
-    const timer = setTimeout(() => {
-      setAiConfidence(currentPreset.confidence);
-      setDetectedBreed(currentPreset.breed);
-      setIsAnalyzing(false);
-    }, 450);
-    return () => clearTimeout(timer);
-  }, [currentPreset]);
+    setAnalysisError(null);
+    setSuggestionApplied(false);
+    lastFileRef.current = fileOrBlob;
 
-  useEffect(() => {
-    runAiRecognition();
-  }, [photoUrl, animalType, animalCategory, runAiRecognition]);
+    try {
+      const response = await animalApi.analyzeImage(fileOrBlob);
+      if (response && response.success && response.data) {
+        setAnalysisResult(response.data);
+      } else {
+        setAnalysisError('AI image analysis unavailable. You can continue registration manually.');
+      }
+    } catch (err: any) {
+      console.warn('[SmartPhotoUpload] Image analysis failed:', err);
+      setAnalysisError(
+        err?.message?.includes('temporarily unavailable')
+          ? 'AI image analysis service temporarily unavailable. You can continue registration manually.'
+          : 'AI image analysis unavailable. You can continue registration manually.'
+      );
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
 
   // Handle incoming file
   const handleFile = (file: File, source: 'camera' | 'gallery' | 'dragdrop') => {
@@ -122,9 +106,9 @@ export const SmartPhotoUpload: React.FC<SmartPhotoUploadProps> = ({
       }
     }
 
-    // Validate size (10 MB)
+    // Validate size (5 MB limit)
     if (file.size > MAX_FILE_SIZE_BYTES) {
-      setErrorMsg(texts.errorSize);
+      setErrorMsg('Image size exceeds maximum allowed limit of 5MB.');
       return;
     }
 
@@ -136,6 +120,7 @@ export const SmartPhotoUpload: React.FC<SmartPhotoUploadProps> = ({
         setFileName(file.name);
         setFileSize(`${(file.size / (1024 * 1024)).toFixed(2)} MB`);
         setUploadSource(source);
+        executeAnalysis(file);
       } else {
         setErrorMsg(texts.errorInvalid);
       }
@@ -175,31 +160,24 @@ export const SmartPhotoUpload: React.FC<SmartPhotoUploadProps> = ({
     }
   };
 
-  // Sample photo selection
-  const handleSampleSelect = (url: string, index: number) => {
-    setErrorMsg(null);
-    onPhotoChange(url);
-    setFileName(`sample_${animalType}_photo_${index + 1}.jpg`);
-    setFileSize('1.4 MB');
-    setUploadSource('sample');
-  };
-
   // Remove / reset photo
   const handleRemovePhoto = () => {
-    if (samplePhotos && samplePhotos.length > 0) {
-      onPhotoChange(samplePhotos[0]);
-      setFileName(`sample_${animalType}_default.jpg`);
-      setFileSize('1.2 MB');
-      setUploadSource('sample');
-      setErrorMsg(null);
-    }
+    onPhotoChange('');
+    setFileName('');
+    setFileSize('');
+    setUploadSource(null);
+    setErrorMsg(null);
+    setAnalysisResult(null);
+    setAnalysisError(null);
+    setSuggestionApplied(false);
+    lastFileRef.current = null;
   };
 
-  // Auto-fill breed action
-  const handleAutoFillBreed = () => {
-    if (onBreedDetected && detectedBreed) {
-      onBreedDetected(detectedBreed);
-      setAutoFilled(true);
+  // Breed suggestion click handler
+  const handleApplyBreedSuggestion = () => {
+    if (onBreedDetected && analysisResult?.possibleBreed) {
+      onBreedDetected(analysisResult.possibleBreed);
+      setSuggestionApplied(true);
     }
   };
 
@@ -237,11 +215,23 @@ export const SmartPhotoUpload: React.FC<SmartPhotoUploadProps> = ({
           600
         );
 
-        const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.92);
-        onPhotoChange(croppedDataUrl);
-        setFileName('adjusted_animal_photo.jpg');
-        setUploadSource('gallery');
-        setIsCropping(false);
+        canvas.toBlob(
+          (blob) => {
+            if (blob) {
+              const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.92);
+              onPhotoChange(croppedDataUrl);
+              setFileName('adjusted_animal_photo.jpg');
+              setFileSize(`${(blob.size / (1024 * 1024)).toFixed(2)} MB`);
+              setUploadSource('gallery');
+              setIsCropping(false);
+              executeAnalysis(blob);
+            } else {
+              setIsCropping(false);
+            }
+          },
+          'image/jpeg',
+          0.92
+        );
       };
 
       img.onerror = () => {
@@ -249,6 +239,32 @@ export const SmartPhotoUpload: React.FC<SmartPhotoUploadProps> = ({
       };
     } catch {
       setIsCropping(false);
+    }
+  };
+
+  const getConfidenceBadgeColor = (confidence?: string) => {
+    switch (confidence) {
+      case 'HIGH':
+        return 'bg-emerald-100 text-emerald-800 border-emerald-300';
+      case 'MODERATE':
+        return 'bg-blue-100 text-blue-800 border-blue-300';
+      case 'LOW':
+        return 'bg-amber-100 text-amber-800 border-amber-300';
+      default:
+        return 'bg-gray-100 text-gray-700 border-gray-300';
+    }
+  };
+
+  const getImageQualityBadgeColor = (quality?: string) => {
+    switch (quality) {
+      case 'GOOD':
+        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      case 'FAIR':
+        return 'bg-blue-50 text-blue-700 border-blue-200';
+      case 'POOR':
+        return 'bg-amber-50 text-amber-700 border-amber-200';
+      default:
+        return 'bg-gray-50 text-gray-600 border-gray-200';
     }
   };
 
@@ -299,10 +315,12 @@ export const SmartPhotoUpload: React.FC<SmartPhotoUploadProps> = ({
           <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">
             {formFields.photo} <span className="text-red-500">*</span>
           </label>
-          <p className="text-xs text-gray-500">{formFields.photoHint}</p>
+          <p className="text-xs text-gray-500">
+            Upload from device gallery or take a photo with camera
+          </p>
         </div>
         <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-          Max 10 MB • JPG / PNG / WEBP
+          Max 5 MB • JPG / PNG / WEBP
         </span>
       </div>
 
@@ -321,7 +339,7 @@ export const SmartPhotoUpload: React.FC<SmartPhotoUploadProps> = ({
         </div>
       )}
 
-      {/* Primary Mobile-Friendly Action Buttons */}
+      {/* Primary Action Buttons */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
         {/* Camera Button */}
         <button
@@ -380,202 +398,226 @@ export const SmartPhotoUpload: React.FC<SmartPhotoUploadProps> = ({
         </div>
       </div>
 
-      {/* Sample Photos Strip */}
-      {samplePhotos && samplePhotos.length > 0 && (
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-bold text-gray-600">
-            <span>🐄 {texts.samplePhotos}</span>
-            <span className="text-gray-400 font-normal">{texts.samplePhotosSub}</span>
-          </div>
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {samplePhotos.map((sUrl, idx) => {
-              const isSelected = photoUrl === sUrl;
-              return (
+      {/* Selected Image Preview & Actions Card */}
+      {photoUrl && (
+        <div className="bg-gray-50/80 rounded-2xl border border-gray-200 p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+            <div className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-2xl overflow-hidden border-2 border-brand-teal shadow-xs shrink-0 bg-gray-100">
+              <img
+                src={photoUrl}
+                alt="Selected Animal"
+                className="w-full h-full object-cover"
+              />
+            </div>
+
+            <div className="flex-1 space-y-2 w-full">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-gray-900 truncate max-w-[200px]">
+                    {fileName || 'animal_photo.jpg'}
+                  </span>
+                  {fileSize && (
+                    <span className="text-[10px] font-mono text-gray-500 bg-white px-1.5 py-0.5 rounded border border-gray-200">
+                      {fileSize}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 mt-1 text-[11px] font-semibold text-emerald-700">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>
+                    {uploadSource === 'camera' ? texts.takePhoto : texts.statusUploaded}
+                  </span>
+                </div>
+              </div>
+
+              {/* Quick Actions Row */}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
-                  key={idx}
-                  onClick={() => handleSampleSelect(sUrl, idx)}
-                  className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden border-2 transition-all shrink-0 ${
-                    isSelected
-                      ? 'border-brand-deep ring-2 ring-brand-teal shadow-xs scale-105'
-                      : 'border-gray-200 hover:border-gray-300 opacity-70 hover:opacity-100'
-                  }`}
+                  onClick={() => galleryInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white hover:bg-gray-100 text-gray-800 text-xs font-bold border border-gray-200 shadow-2xs transition-colors"
                 >
-                  <img
-                    src={sUrl}
-                    alt={`Sample ${idx + 1}`}
-                    className="w-full h-full object-cover"
-                  />
-                  {isSelected && (
-                    <div className="absolute inset-0 bg-brand-deep/30 flex items-center justify-center">
-                      <CheckCircle2 className="w-4 h-4 text-white drop-shadow-sm" />
+                  <RefreshCw className="w-3 h-3 text-brand-medium" />
+                  <span>{texts.changePhoto}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCropZoom(1);
+                    setCropRotation(0);
+                    setIsCropping(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white hover:bg-gray-100 text-gray-800 text-xs font-bold border border-gray-200 shadow-2xs transition-colors"
+                >
+                  <Crop className="w-3 h-3 text-brand-medium" />
+                  <span>{texts.cropPhoto}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleRemovePhoto}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-gray-500 hover:text-red-600 hover:bg-red-50 text-xs font-semibold transition-colors"
+                  title={texts.removePhoto}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* REAL AI Animal Recognition Card */}
+          <div className="bg-gradient-to-br from-emerald-500/10 via-teal-500/5 to-white rounded-xl border border-emerald-200/80 p-3.5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-emerald-950 font-extrabold text-xs">
+                <Sparkles className="w-4 h-4 text-emerald-600" />
+                <span>AI-Assisted Image Analysis</span>
+              </div>
+              {analysisResult?.breedConfidence && !isAnalyzing && (
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getConfidenceBadgeColor(
+                    analysisResult.breedConfidence
+                  )}`}
+                >
+                  Confidence: {analysisResult.breedConfidence}
+                </span>
+              )}
+            </div>
+
+            {/* Loading State */}
+            {isAnalyzing && (
+              <div className="p-4 rounded-xl bg-white/80 border border-emerald-100 flex items-center justify-center gap-2.5 text-xs text-emerald-800 font-semibold animate-pulse">
+                <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                <span>Analyzing image with Gemini Vision...</span>
+              </div>
+            )}
+
+            {/* Error / Fallback State */}
+            {!isAnalyzing && analysisError && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-2">
+                <div className="flex items-start gap-2">
+                  <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>{analysisError}</span>
+                </div>
+                {lastFileRef.current && (
+                  <button
+                    type="button"
+                    onClick={() => lastFileRef.current && executeAnalysis(lastFileRef.current)}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 hover:text-amber-950 underline"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Retry Analysis</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Real Gemini Analysis Results */}
+            {!isAnalyzing && analysisResult && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                  <div className="p-2.5 bg-white/95 rounded-lg border border-emerald-100">
+                    <span className="text-[10px] text-gray-500 block font-medium uppercase tracking-wider">
+                      Species / Category
+                    </span>
+                    <span className="font-bold text-gray-900 capitalize truncate block mt-0.5">
+                      {analysisResult.species || animalCategory || animalType}
+                    </span>
+                  </div>
+
+                  <div className="p-2.5 bg-white/95 rounded-lg border border-emerald-100">
+                    <span className="text-[10px] text-gray-500 block font-medium uppercase tracking-wider">
+                      Possible Breed
+                    </span>
+                    <span className="font-bold text-emerald-900 truncate block mt-0.5">
+                      {analysisResult.possibleBreed || 'Not Distinguishable'}
+                    </span>
+                  </div>
+
+                  <div className="p-2.5 bg-white/95 rounded-lg border border-emerald-100 col-span-2 sm:col-span-1">
+                    <span className="text-[10px] text-gray-500 block font-medium uppercase tracking-wider">
+                      Image Quality
+                    </span>
+                    <span
+                      className={`inline-block text-[11px] font-bold px-2 py-0.5 rounded border mt-0.5 ${getImageQualityBadgeColor(
+                        analysisResult.imageQuality
+                      )}`}
+                    >
+                      {analysisResult.imageQuality || 'FAIR'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Visible Physical Observations */}
+                {analysisResult.visibleObservations && analysisResult.visibleObservations.length > 0 && (
+                  <div className="p-2.5 bg-white/95 rounded-lg border border-emerald-100 text-xs space-y-1">
+                    <div className="flex items-center gap-1.5 text-gray-700 font-bold text-[11px]">
+                      <Eye className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Visible Observations</span>
+                    </div>
+                    <ul className="list-disc list-inside space-y-0.5 text-gray-600 text-[11px]">
+                      {analysisResult.visibleObservations.map((obs, idx) => (
+                        <li key={idx} className="leading-snug">
+                          {obs}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Limitations / Disclaimers */}
+                {analysisResult.limitations && analysisResult.limitations.length > 0 && (
+                  <div className="text-[10px] text-gray-500 italic space-y-0.5">
+                    {analysisResult.limitations.map((lim, idx) => (
+                      <p key={idx}>• {lim}</p>
+                    ))}
+                  </div>
+                )}
+
+                {/* Breed Suggestion Action (Only if breed distinguishable and confidence MODERATE or HIGH) */}
+                {analysisResult.possibleBreed &&
+                  (analysisResult.breedConfidence === 'MODERATE' || analysisResult.breedConfidence === 'HIGH') &&
+                  onBreedDetected && (
+                    <div className="pt-2 border-t border-emerald-100/80 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-emerald-950">
+                        Suggested breed: <strong className="text-emerald-800">{analysisResult.possibleBreed}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleApplyBreedSuggestion}
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-2xs ${
+                          suggestionApplied
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-white hover:bg-emerald-50 text-emerald-900 border border-emerald-300'
+                        }`}
+                      >
+                        {suggestionApplied ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            <span>Applied!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3 h-3 text-emerald-600" />
+                            <span>Use suggestion</span>
+                          </>
+                        )}
+                      </button>
                     </div>
                   )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
-      {/* Large Image Preview & Actions Card */}
-      <div className="bg-gray-50/80 rounded-2xl border border-gray-200 p-4 space-y-3">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-          <div className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-2xl overflow-hidden border-2 border-brand-teal shadow-xs shrink-0 bg-gray-100">
-            <img
-              src={photoUrl}
-              alt="Selected Animal"
-              className="w-full h-full object-cover"
-            />
-          </div>
-
-          <div className="flex-1 space-y-2 w-full">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-gray-900 truncate max-w-[200px]">
-                  {fileName}
-                </span>
-                <span className="text-[10px] font-mono text-gray-500 bg-white px-1.5 py-0.5 rounded border border-gray-200">
-                  {fileSize}
-                </span>
+                {/* Clinical Safety Disclaimer */}
+                <div className="pt-1 text-[10px] text-gray-500 flex items-center gap-1.5 border-t border-emerald-100/60">
+                  <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />
+                  <span>
+                    {analysisResult.disclaimer || 'Preliminary AI observation — verify with a veterinarian.'}
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5 mt-1 text-[11px] font-semibold text-emerald-700">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                <span>
-                  {uploadSource === 'sample' ? texts.statusSample : texts.statusUploaded}
-                </span>
-              </div>
-            </div>
-
-            {/* Quick Actions Row */}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => galleryInputRef.current?.click()}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white hover:bg-gray-100 text-gray-800 text-xs font-bold border border-gray-200 shadow-2xs transition-colors"
-              >
-                <RefreshCw className="w-3 h-3 text-brand-medium" />
-                <span>{texts.changePhoto}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setCropZoom(1);
-                  setCropRotation(0);
-                  setIsCropping(true);
-                }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white hover:bg-gray-100 text-gray-800 text-xs font-bold border border-gray-200 shadow-2xs transition-colors"
-              >
-                <Crop className="w-3 h-3 text-brand-medium" />
-                <span>{texts.cropPhoto}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleRemovePhoto}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-gray-500 hover:text-red-600 hover:bg-red-50 text-xs font-semibold transition-colors"
-                title={texts.removePhoto}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* AI Animal Recognition Card (Demo & Future-Ready) */}
-        <div className="bg-gradient-to-br from-emerald-500/10 via-teal-500/5 to-white rounded-xl border border-emerald-200/80 p-3 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-emerald-900 font-extrabold text-xs">
-              <Sparkles className="w-4 h-4 text-emerald-600 animate-pulse" />
-              <span>{texts.aiRecognitionTitle}</span>
-            </div>
-            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded-full border border-emerald-200">
-              {texts.aiConfidence}: {aiConfidence}%
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-            <div className="p-2 bg-white/90 rounded-lg border border-emerald-100">
-              <span className="text-[10px] text-gray-400 block font-medium uppercase">
-                {texts.aiDetectedAnimal}
-              </span>
-              <span className="font-bold text-gray-900 capitalize truncate block">
-                {isAnalyzing ? '...' : animalCategory || animalType}
-              </span>
-            </div>
-
-            <div className="p-2 bg-white/90 rounded-lg border border-emerald-100">
-              <span className="text-[10px] text-gray-400 block font-medium uppercase">
-                {texts.aiDetectedBreed}
-              </span>
-              <span className="font-bold text-emerald-900 truncate block">
-                {isAnalyzing ? '...' : detectedBreed}
-              </span>
-            </div>
-
-            <div className="p-2 bg-white/90 rounded-lg border border-emerald-100">
-              <span className="text-[10px] text-gray-400 block font-medium uppercase">
-                {texts.aiBcsScore}
-              </span>
-              <span className="font-bold text-gray-800 truncate block">
-                {isAnalyzing ? '...' : currentPreset.bcs}
-              </span>
-            </div>
-
-            <div className="p-2 bg-white/90 rounded-lg border border-emerald-100">
-              <span className="text-[10px] text-gray-400 block font-medium uppercase">
-                {texts.aiWeightEst}
-              </span>
-              <span className="font-bold text-gray-800 truncate block">
-                {isAnalyzing ? '...' : currentPreset.weight}
-              </span>
-            </div>
-          </div>
-
-          {/* AI Future-Ready Health Tags */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-emerald-100/60">
-            <div className="flex items-center gap-2 text-[10px] text-emerald-800 font-semibold">
-              <span className="inline-flex items-center gap-1 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                <Activity className="w-3 h-3 text-emerald-600" />
-                {texts.aiDiseaseCheck}: Clear
-              </span>
-              <span className="inline-flex items-center gap-1 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                {texts.aiQuality}: HD
-              </span>
-              <span className="hidden sm:inline-flex items-center gap-1 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                <Scale className="w-3 h-3 text-emerald-600" />
-                Biometric Ready
-              </span>
-            </div>
-
-            {onBreedDetected && (
-              <button
-                type="button"
-                onClick={handleAutoFillBreed}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all shadow-2xs ${
-                  autoFilled
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-white hover:bg-emerald-50 text-emerald-900 border border-emerald-300'
-                }`}
-              >
-                {autoFilled ? (
-                  <>
-                    <Check className="w-3 h-3" />
-                    <span>Auto-filled!</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-3 h-3 text-emerald-600" />
-                    <span>{texts.aiAutoFillBreed}</span>
-                  </>
-                )}
-              </button>
             )}
           </div>
         </div>
-      </div>
+      )}
 
       {/* Crop & Adjust Modal */}
       {isCropping && (
@@ -617,62 +659,68 @@ export const SmartPhotoUpload: React.FC<SmartPhotoUploadProps> = ({
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-1 font-bold text-gray-700">
                   <ZoomIn className="w-3.5 h-3.5 text-gray-500" />
-                  <span>{texts.zoom}: {cropZoom.toFixed(1)}x</span>
+                  <span>
+                    {texts.zoom}: {cropZoom.toFixed(1)}x
+                  </span>
                 </div>
                 <div className="flex items-center gap-2 flex-1 max-w-[180px]">
                   <button
                     type="button"
-                    onClick={() => setCropZoom((prev) => Math.max(1, prev - 0.2))}
-                    className="p-1 rounded-md bg-white border border-gray-200 text-gray-600"
+                    onClick={() => setCropZoom((prev) => Math.max(0.5, prev - 0.2))}
+                    className="p-1 rounded bg-white border border-gray-200 text-gray-600 hover:bg-gray-100"
                   >
                     <ZoomOut className="w-3 h-3" />
                   </button>
                   <input
                     type="range"
-                    min="1"
+                    min="0.5"
                     max="3"
                     step="0.1"
                     value={cropZoom}
                     onChange={(e) => setCropZoom(parseFloat(e.target.value))}
-                    className="w-full accent-emerald-600"
+                    className="w-full accent-brand-teal"
                   />
                   <button
                     type="button"
                     onClick={() => setCropZoom((prev) => Math.min(3, prev + 0.2))}
-                    className="p-1 rounded-md bg-white border border-gray-200 text-gray-600"
+                    className="p-1 rounded bg-white border border-gray-200 text-gray-600 hover:bg-gray-100"
                   >
                     <ZoomIn className="w-3 h-3" />
                   </button>
                 </div>
               </div>
 
-              {/* Rotation Button */}
-              <div className="flex items-center justify-between pt-1 border-t border-gray-200/60">
-                <span className="font-bold text-gray-700">{texts.rotate}</span>
+              {/* Rotation Slider */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-1 font-bold text-gray-700">
+                  <RotateCw className="w-3.5 h-3.5 text-gray-500" />
+                  <span>
+                    {texts.rotate}: {cropRotation}°
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => setCropRotation((prev) => (prev + 90) % 360)}
-                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-white border border-gray-200 text-gray-700 font-bold shadow-2xs hover:bg-gray-100"
+                  className="px-3 py-1 rounded bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 font-bold text-[11px]"
                 >
-                  <RotateCw className="w-3.5 h-3.5" />
-                  <span>{cropRotation}°</span>
+                  +90°
                 </button>
               </div>
             </div>
 
-            {/* Modal Actions */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+            {/* Modal Action Buttons */}
+            <div className="flex items-center justify-end gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => setIsCropping(false)}
-                className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50"
+                className="px-4 py-2 rounded-xl text-gray-600 hover:bg-gray-100 text-xs font-bold transition-colors"
               >
                 {texts.cancelCrop}
               </button>
               <button
                 type="button"
                 onClick={handleSaveCrop}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
+                className="px-5 py-2 rounded-xl bg-brand-teal hover:bg-brand-medium text-white text-xs font-bold shadow-xs transition-colors"
               >
                 {texts.applyCrop}
               </button>
@@ -683,4 +731,3 @@ export const SmartPhotoUpload: React.FC<SmartPhotoUploadProps> = ({
     </div>
   );
 };
-

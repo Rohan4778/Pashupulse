@@ -2,6 +2,7 @@ package org.pashupulse.modules.cases;
 
 import org.pashupulse.common.api.ApiResponse;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -29,6 +30,7 @@ public class CaseController {
         return ResponseEntity.ok(ApiResponse.success(sc));
     }
 
+    @PreAuthorize("hasAnyRole('VET', 'OFFICER', 'ADMIN')")
     @PatchMapping("/{id}/status")
     public ResponseEntity<ApiResponse<SurveillanceCase>> updateStatus(
             @PathVariable String id,

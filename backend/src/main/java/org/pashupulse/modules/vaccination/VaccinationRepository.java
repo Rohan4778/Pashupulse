@@ -10,5 +10,8 @@ public interface VaccinationRepository extends JpaRepository<VaccinationRecord, 
     List<VaccinationRecord> findByAnimalId(String animalId);
     List<VaccinationRecord> findByStatus(String status);
     List<VaccinationRecord> findByDistrict(String district);
+    List<VaccinationRecord> findByAnimalIdIn(List<String> animalIds);
+    List<VaccinationRecord> findByAnimalIdInAndStatus(List<String> animalIds, String status);
+    List<VaccinationRecord> findByAnimalIdAndStatus(String animalId, String status);
 }
 

@@ -7,7 +7,7 @@ import org.pashupulse.config.GeminiProperties;
 import org.pashupulse.modules.ai.gemini.dto.GeminiContent;
 import org.pashupulse.modules.ai.gemini.dto.GeminiRequestDto;
 import org.pashupulse.modules.ai.gemini.dto.GeminiResponseDto;
-import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpMethod; a
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -35,13 +35,15 @@ class GeminiClientTest {
         properties.setBaseUrl("https://generativelanguage.googleapis.com/v1beta");
         properties.setModel("gemini-3.5-flash-lite");
         properties.setTimeoutMs(2000);
+        properties.setMaxRetries(0);
+        properties.setRetryDelayMs(0);
         properties.setEnabled(true);
 
         RestClient.Builder builder = RestClient.builder();
         mockServer = MockRestServiceServer.bindTo(builder).build();
         restClient = builder.build();
 
-        client = new GeminiClient(properties, restClient);
+        client = new GeminiClient(properties, restClient, millis -> {});
     }
 
     private GeminiRequestDto createSampleRequest() {

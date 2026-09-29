@@ -140,6 +140,7 @@ public class SmsGatewayServiceTest {
     void testSmsStatusQuery_Success() {
         SurveillanceCase sc = new SurveillanceCase();
         sc.setCaseNumber("CAS-1055");
+        sc.setFarmerMobile("9876543210");
         sc.setAnimalName("Sonu");
         sc.setStatus("pending");
         sc.setPriority("urgent");

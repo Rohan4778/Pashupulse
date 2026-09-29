@@ -77,9 +77,12 @@ public class AdvisoryController {
 
     @PostMapping
     public ResponseEntity<ApiResponse<Advisory>> createAdvisory(@RequestBody Advisory advisory) {
-        if (advisory.getId() == null || advisory.getId().isBlank()) {
-            advisory.setId("ADV-" + (100 + new Random().nextInt(900)));
-        }
+        // Security Hardening (Step 14.3 / HIGH-02): Ignore client-supplied ID and generate server-side ID
+        String newAdvisoryId;
+        do {
+            newAdvisoryId = "ADV-" + (100 + new Random().nextInt(900));
+        } while (advisoryRepository.existsById(newAdvisoryId));
+        advisory.setId(newAdvisoryId);
         if (advisory.getPublishDate() == null) {
             advisory.setPublishDate(LocalDate.now());
         }
