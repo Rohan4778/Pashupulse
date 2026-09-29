@@ -62,3 +62,8 @@ local.properties
 credentials.json
 service-account*.json
 
+
+# Local verification / scratch artifacts
+scratch/
+staged-files.txt
+staged-stat.txt
